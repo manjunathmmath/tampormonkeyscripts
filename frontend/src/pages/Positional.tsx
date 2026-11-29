@@ -4,6 +4,7 @@ import { dayFor, getSnapshot, signed, tone } from '../lib/format';
 import { Loading, useLive } from './DashboardPanels';
 import { IconButton } from '../components/IconButton';
 import { TrackBell } from '../components/TrackBell';
+import { WeightedPositional } from '../components/WeightedPositional';
 
 export interface PRow {
   name: string;
@@ -26,6 +27,7 @@ export interface PRow {
   since: { label: string; days: number; favPct: number | null; advice: string; atLeast?: boolean } | null;
   extensionNote?: string;
   exitCriteria?: string;
+  at?: number;
 }
 export interface PState {
   state?: string;
@@ -138,6 +140,8 @@ export function Positional({ go }: { go: (p: string) => void }) {
     m.addEventListener('change', f);
     return () => m.removeEventListener('change', f);
   }, []);
+  const [view, setView] = useState<'list' | 'weights'>(() => read('view', 'list'));
+  useEffect(() => save('view', view), [view]);
   useEffect(() => save('scope', scope), [scope]);
   useEffect(() => save('tab', tab), [tab]);
   useEffect(() => save('min', minConv), [minConv]);
@@ -169,11 +173,23 @@ export function Positional({ go }: { go: (p: string) => void }) {
       setMsg('No names in that 9:15 zone yet (the 9:15 scan has not run, or none closed there).');
       return Promise.resolve();
     }
-    return start(names, names ? null : scope, 'scope', false);
+    // the list shows what you asked for: a scan of a group replaces the earlier results (scanning one name again, or adding index stocks, keeps them)
+    return start(names, names ? null : scope, 'scope', true);
   };
   const stop = (): Promise<unknown> => api('/positional/stop', { method: 'POST', body: {} }).catch(() => undefined);
 
   const rowsAll = scanned ? s.rows : [];
+  // results of an earlier trading day are old: a short list is read again by itself, a long one waits for the button
+  const today = dayFor('NIFTY 50');
+  const old = scanned && !!s.day && s.day < today && !getSnapshot();
+  const [refreshed, setRefreshed] = useState('');
+  useEffect(() => {
+    if (!old || running || !s || s.state || s.rows.length > 60 || !s.rows.length || refreshed === today) return;
+    setRefreshed(today);
+    void start(s.rows.map((r) => r.name), null, 'rescan', true);
+  }, [old, running, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const oldest = rowsAll.reduce<number | null>((a, r) => (r.at && (a == null || r.at < a) ? r.at : a), null);
+  const when = (ms: number): string => new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
   const tabMatch = ALL_TABS.find((t) => t.id === tab)?.match ?? (() => true);
   const needle = q.trim().toLowerCase();
   // counts follow every filter except the verdict tab, so a tab's count is what it will show
@@ -278,9 +294,16 @@ export function Positional({ go }: { go: (p: string) => void }) {
       <header className="page-head">
         <div>
           <h1>Positional screener</h1>
-          <p className="sub">Swing view on daily candles{s && !s.state && s.day ? ` · data as of ${s.day}` : ''}</p>
+          <p className="sub">Swing view on daily candles{s && !s.state && s.day ? ` · data as of ${s.day}` : ''}{oldest ? ` · read ${when(oldest)}` : ''}</p>
+        </div>
+        <div className="seg" role="group" aria-label="View">
+          <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>List</button>
+          <button className={view === 'weights' ? 'on' : ''} onClick={() => setView('weights')}>Index weights</button>
         </div>
       </header>
+      {old && !running && (
+        <p className="banner" role="status">These results are for {s!.day}; the latest trading day is {today}. <button className="btn" disabled={!!busy} onClick={() => void start(s!.rows.map((r) => r.name), null, 'rescan', true)}>Scan the {rowsAll.length} again</button></p>
+      )}
 
       <section className="card pos-controls">
         <div className="pos-scope" role="group" aria-label="What to scan">
@@ -300,7 +323,9 @@ export function Positional({ go }: { go: (p: string) => void }) {
         {(msg || (scanned && s.error)) && <p className="small-note warn-note">{msg ?? s?.error}</p>}
       </section>
 
-      {!s ? (
+      {view === 'weights' ? (
+        <WeightedPositional rows={rowsAll} day={s && !s.state ? s.day : undefined} busy={!!busy || running} onScan={(names) => void start(names, null, 'weights', false)} go={go} />
+      ) : !s ? (
         <Loading what="the screener" err={err} />
       ) : !scanned ? (
         <p className="muted">Not scanned yet. Pick what to scan above and press Scan.</p>

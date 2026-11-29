@@ -1231,7 +1231,7 @@ h1 > .info, h2 > .info, h3 > .info { margin-left: 6px; }
 /* full screen charts */
 body.cv-full .topbar, body.cv-full .nav, body.cv-full .statusbar { display: none !important; }
 .chartview.full { position: fixed; inset: 0; z-index: 72; background: var(--bg); overflow: auto; padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); padding-top: calc(8px + env(safe-area-inset-top)); }
-.chartview.full .chart-page.embedded .chart-host { height: clamp(420px, 74vh, 900px); }
+.chartview.full.compact .chart-page.embedded .chart-host { height: clamp(420px, 74vh, 900px); }
 .chartview.full .cv-board, .chartview.full .cv-insp { top: 0; bottom: 0; }
 @media (max-width: 760px) { .chartview.compact .cv-bar { flex-wrap: wrap; overflow: visible; row-gap: 6px; } }
 /* docked layout: a row is never shorter than its chart plus the bars under it (the grid scrolls instead), so nothing can overlap */
@@ -1259,4 +1259,173 @@ body.cv-full .alert-stack { top: auto !important; bottom: calc(58px + env(safe-a
 .chartview.wide .cv-body { display: flex; }
 .chartview.wide .cv-board, .chartview.wide .cv-insp { flex: 0 0 auto; }
 .chartview.wide .cv-grid { flex: 1 1 0; min-width: 0; }
-@media (min-width: 1500px) and (min-height: 760px) { .app.page-chart .main { padding-bottom: 6px; } }
+@media (min-width: 1280px) and (min-height: 620px) { .app.page-chart .main { padding-bottom: 6px; } }
+
+/* chart insights: window, option ticket, OI movie, similar days, moves, radar */
+.ins-shade { position: fixed; inset: 0; z-index: 120; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; padding: 12px; }
+.ins { width: min(980px, 100%); max-height: calc(100dvh - 24px); display: flex; flex-direction: column; gap: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+.ins header { display: flex; justify-content: space-between; align-items: center; } .ins h2 { margin: 0; }
+.ins-body { overflow: auto; display: grid; gap: 10px; align-content: start; min-height: 0; }
+.tk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 10px; }
+.otk { min-width: 0; font-size: 0.86rem; border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: grid; gap: 8px; align-content: start; background: var(--surface); }
+.otk h4 { margin: 0; display: flex; justify-content: space-between; gap: 8px; } .otk h4 small { color: var(--muted); font-weight: 500; }
+.tk-legs { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; } .tk-legs li { display: flex; gap: 8px; } .tk-legs span { margin-left: auto; }
+.tk-nums { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; font-size: 0.86rem; } .tk-nums dt { color: var(--muted); } .tk-nums dd { margin: 0; text-align: right; font-weight: 700; }
+.om-bar, .om-slide { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .om-slide input { flex: 1; min-width: 140px; min-height: 32px; }
+.om-canvas { width: 100%; overflow: hidden; } .om-canvas canvas { display: block; }
+.om-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 0.76rem; }
+.om-bars li { display: grid; grid-template-columns: 1fr 64px 1fr; gap: 6px; align-items: center; } .om-bars li > b { text-align: center; } .om-bars li.only-ce .om-pe, .om-bars li.only-pe .om-ce { visibility: hidden; }
+.om-bars span { display: grid; align-items: center; gap: 4px; } .om-ce { grid-template-columns: 56px 1fr; } .om-pe { grid-template-columns: 1fr 56px; } .om-ce em { font-style: normal; text-align: right; } .om-pe em { font-style: normal; }
+.om-bars i { height: 10px; display: block; border-radius: 3px; border: 1px solid transparent; box-sizing: border-box; } .om-ce i { justify-self: end; background: var(--dn); } .om-pe i { background: var(--up); }
+.om-bars .om-ce i.neg { background: none; border-color: var(--dn); } .om-bars .om-pe i.neg { background: none; border-color: var(--up); }
+.like-svg { width: 100%; height: auto; } .like-svg text { fill: var(--muted); font-size: 10px; } .like-svg polyline { fill: none; } .like-svg .m { stroke-width: 1; opacity: 0.55; } .like-svg .m.up { stroke: var(--up); } .like-svg .m.dn { stroke: var(--dn); } .like-svg .today { stroke: var(--text); stroke-width: 2.5; } .like-svg .axis { stroke: var(--line); } .like-svg .now { stroke: var(--accent); stroke-dasharray: 3 3; }
+.like-scroll { overflow-x: auto; } .like-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; } .like-table th, .like-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.like-days { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.76rem; } .like-days li { border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; display: flex; gap: 8px; }
+.moves { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .moves li { display: grid; grid-template-columns: auto 42px 1fr; gap: 10px; align-items: baseline; }
+.mtag { font-style: normal; font-weight: 800; font-size: 0.72rem; text-align: center; border: 1px solid var(--line); border-radius: 6px; padding: 1px 4px; } .mtag.up { color: var(--up); background: var(--up-bg); } .mtag.dn { color: var(--dn); background: var(--dn-bg); }
+.move-note { position: absolute; z-index: 8; left: 10px; right: 70px; top: 34px; display: grid; gap: 4px; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--accent); background: var(--surface); color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.radar-add { display: flex; gap: 8px; } .radar-add input { min-width: 200px; }
+.radar { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.rad { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; gap: 6px; align-content: start; } .rad p { margin: 0; }
+.rad.s-AT { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); } .rad.s-NEAR { border-color: var(--warn); } .rad.s-NOPLAN { opacity: 0.75; }
+.rad-head { display: flex; gap: 8px; align-items: center; } .rad-state { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; color: var(--muted); } .s-AT .rad-state { color: var(--accent); } .s-NEAR .rad-state { color: var(--warn); } .rad-head .link-btn { margin-left: auto; }
+.rad-dist { font-size: 1.02rem; font-weight: 700; } .rad-nums { font-size: 0.78rem; } .rad-act { display: flex; gap: 8px; }
+@media (max-width: 640px) { .ins-shade { padding: 0; } .ins { max-height: 100dvh; height: 100dvh; border-radius: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); } .radar { grid-template-columns: 1fr; } .radar-add input { min-width: 0; flex: 1; } }
+.move-note > span { display: grid; gap: 2px; } .move-note small { color: var(--muted); font-size: 0.76rem; } .move-note .mtag { margin-right: 4px; }
+.move-note.hover { right: auto; width: min(340px, calc(100% - 90px)); pointer-events: none; cursor: default; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25); } .move-note.hover.right { left: auto; right: 70px; }
+.moves em { font-style: normal; }
+.sz-chip { margin-left: auto; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.sz-in { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; } .sz-in label { display: grid; gap: 3px; font-size: 0.76rem; color: var(--muted); } .sz-in input { width: 130px; min-height: 38px; }
+.sz-big { margin: 0; font-size: 1.7rem; font-weight: 800; } .sz-big small { font-size: 0.9rem; font-weight: 600; } .sz-h { margin: 12px 0 6px; }
+.otk p { margin: 0; }
+.tk-grid.sz { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.sz-buy { padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); } .tk-nums dt.sz-per { font-weight: 700; }
+/* morning report */
+.rp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rp-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.rp-stats > div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; display: grid; } .rp-stats small { color: var(--muted); }
+.rp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rp { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; } .rp.c-TRADE { border-color: var(--up); } .rp.c-WAIT { border-color: var(--warn); }
+.rp > button { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rp > button > span:last-child { flex: 1 1 220px; color: var(--muted); font-size: 0.82rem; }
+.rp-call { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); } .c-TRADE .rp-call { color: var(--up); background: var(--up-bg); } .c-WAIT .rp-call { color: var(--warn); background: var(--warn-bg); }
+.rp-body { padding: 0 12px 12px; display: grid; gap: 8px; font-size: 0.86rem; } .rp-body p { margin: 0; }
+.rp-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; } .rp-checks li { display: grid; grid-template-columns: 18px minmax(130px, 190px) 1fr; gap: 6px; }
+@media (max-width: 640px) { .rp-checks li { grid-template-columns: 18px 1fr; } .rp-checks li span:last-child { grid-column: 2; color: var(--muted); } }
+.rp-scroll { overflow: auto; max-height: 60vh; } .rp-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; } .rp-table th, .rp-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; } .rp-table th { position: sticky; top: 0; background: var(--surface); cursor: pointer; }
+@media print { .nav, .topbar, .statusbar, .rp-bar { display: none !important; } .rp-scroll { max-height: none; } }
+/* futures strip above a chart: one line that scrolls sideways rather than taking height from the chart */
+.fut-bar { display: flex; flex-wrap: wrap; gap: 3px 14px; align-items: center; padding: 5px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 0.8rem; white-space: nowrap; flex: 0 0 auto; min-width: 0; }
+.fut-bar > span { display: inline-flex; gap: 5px; align-items: baseline; flex: 0 0 auto; } .fut-bar small { color: var(--muted); font-size: 0.7rem; } .fut-bar em { font-style: normal; font-weight: 600; }
+.rp > button .rp-agree { flex: 0 0 auto; font-style: normal; font-size: 0.72rem; font-weight: 700; color: var(--muted); } .rp > button .rp-agree.a-WITH { color: var(--up); } .rp > button .rp-agree.a-AGAINST { color: var(--warn); }
+.daily-chip { flex: 0 0 auto; padding: 2px 10px; border-radius: 999px; border: 1px dashed var(--line); background: none; color: var(--muted); font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.daily-chip.up { color: var(--up); border-color: var(--up); } .daily-chip.dn { color: var(--dn); border-color: var(--dn); } .daily-against { color: var(--warn); }
+.chart-page .cv-chips { flex-wrap: wrap; }
+/* futures panel and build-up scanner */
+.ff { display: grid; gap: 6px; } .ff p { margin: 0; } .ff input[type='range'] { width: 100%; }
+.ff-row { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 8px; align-items: center; } .ff-label { display: grid; } .ff-label small { color: var(--muted); font-size: 0.7rem; } .ff-label em { font-style: normal; font-size: 0.74rem; }
+.ff-row svg { width: 100%; height: 54px; } .ff-row polyline { fill: none; stroke: var(--accent); stroke-width: 1.8; vector-effect: non-scaling-stroke; } .ff-row line { vector-effect: non-scaling-stroke; } .ff-row .base { stroke: var(--muted); stroke-dasharray: 4 4; } .ff-row .now { stroke: var(--line); }
+.ff-card { padding: 10px; flex: 0 0 auto; }
+.bu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 10px; }
+.bu { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; min-width: 0; } .bu h3 { margin: 0; } .bu.side-up h3 { color: var(--up); } .bu.side-dn h3 { color: var(--dn); } .bu .rp-scroll { max-height: 45vh; }
+/* what a strike means: a card over the bars, on the side away from the pointer; a bottom sheet on a phone */
+.ob-box { position: relative; } .ob-hit { fill: transparent; cursor: pointer; } .ob-hit.on { stroke: var(--accent); stroke-width: 1.5; }
+.ob-story { position: absolute; z-index: 40; bottom: 24px; left: 4px; width: min(360px, calc(100% - 8px)); max-height: 440px; overflow: auto; display: grid; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.3); font-size: 0.8rem; text-align: left; pointer-events: none; }
+.ob-story.right { left: auto; right: 4px; } .ob-story.pinned { pointer-events: auto; }
+.ob-story header { display: flex; gap: 8px; align-items: center; } .ob-story header b { font-size: 1rem; } .ob-story header small { color: var(--muted); } .ob-story header .link-btn { margin-left: auto; font-size: 1.1rem; }
+.ob-story p { margin: 0; font-weight: 600; } .ob-story section { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 5px; } .ob-story i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; } .ob-story i.ob-ce { background: var(--dn); } .ob-story i.ob-pe { background: var(--up); }
+@media (max-width: 640px) { .ob-story, .ob-story.right { position: fixed; z-index: 130; left: 8px; right: 8px; width: auto; bottom: calc(72px + env(safe-area-inset-bottom)); max-height: 55dvh; } }
+.cv-oibars .card-head { flex-wrap: wrap; } .oi-view button { padding-top: 3px; padding-bottom: 3px; font-size: 0.76rem; } .cv-oibars .om-bar { margin-bottom: 6px; }
+/* the movie under a chart: tighter controls, and on a fitted wide screen it never takes more than its share of the pane (it scrolls inside) */
+.cv-oibars .om-bar { gap: 6px; } .cv-oibars .om-bar .seg button { padding: 3px 9px; font-size: 0.74rem; } .cv-oibars .om-slide .ibtn { min-width: 32px; min-height: 32px; } .cv-oibars .om-slide input { min-height: 24px; }
+.chartview.wide .chart-page.embedded .cv-oibars { flex: 0 0 auto; max-height: 370px; overflow: auto; }
+.chartview.wide .chart-page.embedded:has(.cv-oibars .om-canvas) .chart-host { min-height: 250px; } .cv-oibars .ff, .cv-oibars .om-canvas { margin: 0; }
+.om-canvas canvas { cursor: crosshair; }
+.ob-story.om-story { position: fixed; z-index: 135; right: auto; bottom: auto; width: 330px; } .ob-story section.off { opacity: 0.6; }
+@media (max-width: 640px) { .ob-story.om-story { left: 8px !important; right: 8px; top: auto !important; width: auto; bottom: calc(72px + env(safe-area-inset-bottom)); } }
+/* chart pane header, tidied: one row of name, verdict and price; one plan row; futures figures in equal columns */
+.fut-grid { display: grid; grid-template-columns: auto repeat(5, minmax(0, 1fr)); gap: 2px 12px; align-items: center; flex: 0 0 auto; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.fut-grid > span { display: grid; min-width: 0; } .fut-grid small { color: var(--muted); font-size: 0.68rem; } .fut-grid b { font-size: 0.88rem; } .fut-grid em { font-style: normal; font-size: 0.72rem; color: var(--muted); } .fut-grid i { font-style: normal; font-weight: 700; }
+.fut-grid small, .fut-grid b, .fut-grid > span > em { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .fut-grid .fg-read .call { font-size: 0.78rem; white-space: nowrap; }
+.chart-page.embedded { container-type: inline-size; }
+@container (max-width: 620px) { .fut-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.chart-page.embedded .page-head { flex-wrap: nowrap; align-items: center; min-height: 44px; } .chart-page.embedded .page-head .cv-chips { flex-wrap: nowrap; overflow: hidden; flex: 1 1 0; min-width: 0; } .chart-page.embedded .quote-block { margin-left: auto; text-align: right; white-space: nowrap; }
+.chart-page.embedded .daily-chip { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.chart-page.embedded .plan-line { min-height: 40px; box-sizing: border-box; align-items: center; }
+@container (max-width: 520px) { .chart-page.embedded .page-head { flex-wrap: wrap; } }
+
+/* design refresh: one header card per chart, one toolbar, quieter chrome, a favourites menu */
+.pane-card { display: grid; gap: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; flex: 0 0 auto; min-width: 0; }
+.pane-card > * { margin: 0; min-width: 0; }
+.chart-page.embedded .pane-card > .page-head { padding: 6px 12px; }
+.chart-page.embedded .pane-card > .plan-line, .pane-card > .plan-line { border-radius: 0; background: none; border-top: 1px solid var(--line); min-height: 36px; padding: 5px 12px; }
+.pane-card > .fut-grid, .pane-card > .fut-bar { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 6px 12px; }
+.chart-page.embedded.active .pane-card { border-color: var(--accent); }
+.chart-page .quote-block .idx-price { font-size: 1.35rem; } .chart-page .name-pick, .chart-page .name-pick select { font-weight: 800; }
+.chip-noplan { flex: 0 0 auto; font-size: 0.72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.chartview .cv-bar { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 3px 6px; gap: 6px; flex: 0 0 auto; }
+.chartview .cv-bar .seg, .chartview .cv-bar .ibtn { border-color: transparent; background: transparent; }
+.chartview .cv-bar .seg button:not(.on) { background: transparent; } .chartview .cv-bar .ibtn:hover { background: var(--surface2); } .chartview .cv-bar .ibtn.on { background: var(--accent-soft); color: var(--accent); }
+.cv-about { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; } .cv-about small { color: var(--muted); white-space: nowrap; }
+.chart-skel { position: absolute; inset: 40px 70px 30px 12px; display: grid; grid-template-rows: 1fr auto; gap: 8px; pointer-events: none; }
+.chart-skel div { display: flex; align-items: center; gap: 1.2%; height: 100%; min-height: 0; } .chart-skel i { flex: 1; border-radius: 3px; background: var(--surface2); animation: skel 1.4s ease-in-out infinite alternate; } .chart-skel i:nth-child(3n) { animation-delay: 0.35s; } .chart-skel i:nth-child(3n+1) { animation-delay: 0.7s; }
+.chart-skel span { justify-self: center; color: var(--muted); font-size: 0.8rem; }
+@keyframes skel { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .chart-skel i { animation: none; } }
+.fold-btn { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 0.9rem; min-width: 28px; min-height: 28px; padding: 0; }
+.app.page-chart .statusbar { margin-top: 6px !important; min-height: 26px; padding-top: 2px; padding-bottom: 2px; }
+button.nav-sec { border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+@media (min-width: 1100px) {
+  button.nav-sec { display: flex; justify-content: space-between; align-items: center; } button.nav-sec i { font-style: normal; opacity: .7; } button.nav-sec:hover { color: var(--text); }
+  .app:not(.nav-slim) .nav { overflow-y: auto; } .app:not(.nav-slim) .nav a { padding-top: 8px; padding-bottom: 8px; flex: 0 0 auto; }
+  .app:not(.nav-slim) .nav a.grp-start { margin-top: 0; }
+  .app:not(.nav-slim) .nav a.folded { display: none; }
+}
+@media (min-width: 1100px) and (max-width: 1499px) { .app.page-chart .nav a.folded { display: flex; } .app.page-chart button.nav-sec { display: none; } }
+/* the header card never grows wider than its chart; narrow: the futures reading takes its own line */
+.pane-card { grid-template-columns: minmax(0, 1fr); } .chartview .cv-grid > * { min-width: 0; }
+@container (max-width: 620px) { .fut-grid .fg-read { grid-column: 1 / -1; justify-self: start; } .pane-card .plan-line { flex-wrap: wrap; } }
+@container (max-width: 520px) { .chart-page.embedded .page-head .cv-chips { order: 9; flex: 1 1 100%; flex-wrap: wrap; overflow: visible; } }
+/* the strike card floats over the page */
+.ob-story { position: fixed; z-index: 135; right: auto; bottom: auto; max-height: calc(100dvh - 16px); }
+@media (max-width: 640px) { .ob-story:not(.om-story) { left: 8px !important; right: 8px; top: auto !important; width: auto; bottom: calc(72px + env(safe-area-inset-bottom)); max-height: 55dvh; } }
+.ff-card .card-head { margin: 0 0 4px; } .ff.compact { gap: 2px; } .ff.compact .ff-row svg { height: 32px; } .ff.compact .ff-row { grid-template-columns: 190px minmax(0, 1fr); }
+.ff.compact .ff-label { grid-template-columns: auto auto; justify-content: start; column-gap: 8px; align-items: baseline; } .ff.compact .ff-label small { grid-column: 1 / -1; line-height: 1.1; }
+.ff.compact input[type='range'] { min-height: 18px; height: 18px; } .ff.compact .small-note { margin: 0; }
+/* one panel of a fixed height under each chart on a fitted wide screen: the chart takes the rest, and both panes line up */
+.plan-line.level { display: none; }
+.chartview.wide .chart-page.embedded .plan-line.level { display: flex; color: var(--muted); }
+.chartview.wide .chart-page.embedded .chip-noplan { display: none; }
+.chartview.wide .chart-page.embedded .cv-oibars { flex: 0 0 272px; height: 272px; max-height: 272px; overflow: auto; box-sizing: border-box; padding: 8px 12px; }
+.chartview.wide .chart-page.embedded .cv-oibars.shut { flex-basis: auto; height: auto; }
+.chartview.wide .chart-page.embedded .cv-oibars .card-head { margin: 0 0 4px; }
+.chartview.wide .chart-page.embedded .chart-card, .chartview.wide .chart-page.embedded:has(.cv-oibars .om-canvas) .chart-card { min-height: 0; }
+.chartview.wide .chart-page.embedded .chart-host, .chartview.wide .chart-page.embedded:has(.cv-oibars .om-canvas) .chart-host { min-height: 220px; }
+/* nothing in the pane header wraps onto a second line */
+.chart-page.embedded .score-chip { white-space: nowrap; flex: 0 0 auto; }
+.chart-page.embedded .plan-line .sz-chip { white-space: nowrap; }
+/* a short window: a tighter header and a lower panel, so the chart keeps most of the height */
+.chartview.wide.short .chart-page.embedded .pane-card > .page-head { padding: 3px 10px; min-height: 36px; }
+.chartview.wide.short .chart-page.embedded .quote-block .idx-price { font-size: 1.1rem; }
+.chartview.wide.short .chart-page.embedded .plan-line { min-height: 28px; padding-top: 2px; padding-bottom: 2px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.chartview.wide.short .chart-page.embedded .plan-line .sz-chip { padding: 1px 8px; font-size: 0.72rem; }
+.chartview.wide.short .fut-grid { padding-top: 3px; padding-bottom: 3px; gap: 0 10px; grid-template-columns: auto repeat(5, minmax(0, 1fr)); } .chartview.wide.short .fut-grid .fg-read { grid-column: auto; }
+.chartview.wide.short .fut-grid em { display: none; } .chartview.wide.short .fut-grid b { font-size: 0.82rem; }
+.chartview.wide.short .chart-page.embedded .cv-oibars { flex-basis: 200px; height: 200px; max-height: 200px; }
+.chartview.wide.short .chart-page.embedded .cv-oibars.shut { flex-basis: auto; height: auto; padding-top: 3px; padding-bottom: 3px; }
+.chartview.wide.short .chart-page.embedded .chart-host, .chartview.wide.short .chart-page.embedded:has(.cv-oibars .om-canvas) .chart-host { min-height: 170px; }
+.chartview.wide.short .chart-card .legend { margin: 0; }
+/* full screen on a large window fits it exactly, like the normal view: the charts take what the headers and panels leave */
+.chartview.wide.full { height: 100vh !important; height: 100dvh !important; min-height: 0; max-height: 100dvh; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; gap: 6px; }
+.chartview.wide.full .cv-body { flex: 1 1 0; min-height: 0; }
+.chartview.wide.full .cv-grid { min-height: 0; height: 100%; overflow: auto; }
+.wp h3 { display: flex; gap: 10px; align-items: center; } .wp p { margin: 4px 0; } .wp-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface2); margin: 6px 0; }
+.wp-bar i.up { background: var(--up); } .wp-bar i.dn { background: var(--dn); } .wp-bar i.flat { background: var(--line); }
+.wp-h { margin: 10px 0 4px; } .rp-table tr.wp-all td { color: var(--muted); }
+.bu .bu-chart { width: 34px; padding-left: 0; padding-right: 0; } .bu .bu-chart .icon-btn { width: 28px; height: 28px; }
+/* score and futures strips: below the chart, each with a heading in words (they used to lie unlabelled over the candles) */
+.strip { flex: 0 0 auto; border-top: 1px solid var(--line); padding-top: 3px; margin-top: 3px; min-width: 0; } .strip[hidden] { display: none; }
+.strip-head { display: flex; gap: 8px; align-items: center; font-size: 0.76rem; white-space: nowrap; overflow: hidden; padding: 0 4px 2px; } .strip-head .call { font-size: 0.74rem; padding: 0 8px; } .strip-head em { font-style: normal; color: var(--muted); }
+.strip-head small { margin-left: auto; color: var(--muted); font-size: 0.68rem; overflow: hidden; text-overflow: ellipsis; }
+.chart-card .strip .score-strip-cv, .chart-card .strip .fut-strip-cv { position: static; display: block; }
+@media (max-width: 700px) { .strip-head small { display: none; } }

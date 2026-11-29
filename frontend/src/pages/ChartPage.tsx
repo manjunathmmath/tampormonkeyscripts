@@ -1,6 +1,11 @@
 import { InstrumentPicker } from '../components/InstrumentPicker';
 import { Stamp } from '../components/Stamp';
 import { Info } from '../components/Info';
+import { IconButton } from '../components/IconButton';
+import { FutBar, type FutData } from '../components/FutBar';
+import { futWords, readingAt, runs, scoreWord } from '../lib/strips';
+import { FutFlow } from '../components/FutFlow';
+import { OiMoviePanel, InsightModal, MarkerNote, type InsightTab, type Marker } from '../components/Insights';
 import { OiObvBars } from '../components/OiObvBars';
 import { useOnDemand } from '../lib/refresh';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,6 +22,28 @@ const IST_SEC = 19800;
 const toTime = (iso: string): UTCTimestamp => (Math.floor(Date.parse(iso.replace('+0530', '+05:30')) / 1000) + IST_SEC) as UTCTimestamp;
 
 const css = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+interface DailyView { name: string; asOf: string | null; trend: { verdict: string; dir: number; conviction: number | null; timing: string | null; entry?: number | null; stop?: number | null; target?: number | null } | null }
+
+const CKEY = 'groot.candles.';
+const savedCandles = (name: string, day: string): Candle[] => {
+  try {
+    const x = JSON.parse(localStorage.getItem(CKEY + name) ?? 'null') as { day: string; c: Candle[] } | null;
+    return x && x.day === day && Array.isArray(x.c) ? x.c : [];
+  } catch {
+    return [];
+  }
+};
+const saveCandles = (name: string, day: string, c: Candle[]): void => {
+  try {
+    // only a handful of names are kept, so the browser's store does not fill up
+    const mine = Object.keys(localStorage).filter((k) => k.startsWith(CKEY) && k !== CKEY + name);
+    if (mine.length >= 12) mine.slice(0, mine.length - 11).forEach((k) => localStorage.removeItem(k));
+    localStorage.setItem(CKEY + name, JSON.stringify({ day, c }));
+  } catch {
+    /* not kept */
+  }
+};
 
 interface Legend {
   o: number;
@@ -56,13 +83,15 @@ const LAYER_DEFS = [
   ['prob', 'Level odds'],
   ['fut', 'Futures strip'],
   ['score', 'Score strip'],
+  ['events', 'Move markers'],
+  ['futpanel', 'Futures panel'],
 ] as const;
 type Layers = Record<(typeof LAYER_DEFS)[number][0], boolean>;
 export type { Layers };
 export { LAYER_DEFS };
 export const LAYERS_KEY = 'groot.cv.layers';
 function readLayers(): Layers {
-  const all: Layers = { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, fut: true, score: true };
+  const all: Layers = { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, fut: true, score: true, events: false, futpanel: false };
   try {
     return { ...all, ...(JSON.parse(localStorage.getItem(LAYERS_KEY) ?? '{}') as Partial<Layers>) };
   } catch {
@@ -77,7 +106,7 @@ interface ExtraLine {
   dashed?: boolean;
 }
 
-export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layersIn, onName, active = false, onActive, showOi = true }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean; embedded?: boolean; layersIn?: Layers; onName?: (n: string) => void; active?: boolean; onActive?: () => void; showOi?: boolean }) {
+export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layersIn, onName, active = false, onActive, showOi = true, short = false }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean; embedded?: boolean; layersIn?: Layers; onName?: (n: string) => void; active?: boolean; onActive?: () => void; showOi?: boolean; short?: boolean }) {
   const [oi, setOi] = useState<OiAnalysis | null>(null);
   const oiSig = useRef({ h: '', changedAt: 0 });
   const [oiStamp, setOiStamp] = useState<{ at: number; changedAt: number } | null>(null);
@@ -94,6 +123,27 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   const rrEl = useRef<HTMLCanvasElement>(null);
   const [sc, setSc] = useState<{ t: string; total: number }[]>([]);
   const [clock, setClock] = useState(0);
+  const [moves, setMoves] = useState<Marker[]>([]);
+  const [note, setNote] = useState<Marker[]>([]);
+  // the markers of the candle under the pointer, and which side of the chart leaves it uncovered
+  const [hover, setHover] = useState<{ list: Marker[]; right: boolean } | null>(null);
+  const movesRef = useRef<Marker[]>([]);
+  movesRef.current = layers.events ? moves : [];
+  const [insight, setInsight] = useState<InsightTab | null>(null);
+  const [futNow, setFutNow] = useState<FutData | null>(null);
+  // the strike panel shows either today's bars or the movie of open interest through the day (the choice is remembered)
+  const [oiView, setOiView] = useState<'bars' | 'movie' | 'fut'>(() => { try { const v = localStorage.getItem('groot.cv.oiview'); return v === 'movie' || v === 'fut' ? v : 'bars'; } catch { return 'bars'; } });
+  // folded or open is remembered; a short window has its own choice and starts folded, so the chart keeps its height
+  const foldKey = short ? 'groot.cv.oishut.short' : 'groot.cv.oishut';
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const oiShut = folds[foldKey] ?? ((): boolean => { try { const v = localStorage.getItem(foldKey); return v == null ? short : v === '1'; } catch { return short; } })();
+  const foldOi = (): void => { setFolds({ ...folds, [foldKey]: !oiShut }); try { localStorage.setItem(foldKey, oiShut ? '0' : '1'); } catch { /* not remembered */ } };
+  const [ffShut, setFfShut] = useState<boolean>(() => { try { return localStorage.getItem('groot.cv.ffshut') === '1'; } catch { return false; } });
+  const foldFf = (): void => { setFfShut(!ffShut); try { localStorage.setItem('groot.cv.ffshut', ffShut ? '0' : '1'); } catch { /* not remembered */ } };
+  const pickOiView = (v: 'bars' | 'movie' | 'fut'): void => { if (oiShut) foldOi(); setOiView(v); try { localStorage.setItem('groot.cv.oiview', v); } catch { /* not remembered */ } };
+  // the positional (daily-chart) view at the previous close, and whether its levels are open
+  const [daily, setDaily] = useState<DailyView | null>(null);
+  const [dailyOpen, setDailyOpen] = useState(false);
   const flowEl = useRef<HTMLCanvasElement>(null);
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
@@ -120,6 +170,8 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   const live = ms.open && day === dayFor(sym) && !getSnapshot();
   const stream = useLiveTicks(names[sym] ? [names[sym]] : [], live);
   const tick = names[sym] ? stream.ticks[names[sym]!] : undefined;
+  // the official previous close (the daily candle), the figure the broker measures the day's change from
+  const [prevDay, setPrevDay] = useState<{ key: string; close: number } | null>(null);
   const lastC = useRef<{ time: UTCTimestamp; open: number; high: number; low: number; close: number } | null>(null);
 
   useEffect(() => {
@@ -162,9 +214,19 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     host.addEventListener('wheel', wheel, { capture: true, passive: true });
     candleS.current = c.addCandlestickSeries({ upColor: css('--up'), downColor: css('--dn'), borderVisible: false, wickUpColor: css('--up'), wickDownColor: css('--dn') });
     volS.current = c.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
-    c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.68, bottom: 0.2 } });
-    c.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.26 } });
+    c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    c.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.18 } });
+    // a tap on a marked candle shows what changed there
+    c.subscribeClick((p) => {
+      if (!p.time) return setNote([]);
+      const t = new Date((p.time as number) * 1000).toISOString().slice(11, 16);
+      setNote(movesRef.current.filter((m) => m.t === t));
+    });
     c.subscribeCrosshairMove((p) => {
+      const at = p.time ? new Date((p.time as number) * 1000).toISOString().slice(11, 16) : '';
+      const here = at ? movesRef.current.filter((m) => m.t === at) : [];
+      const right = (p.point?.x ?? 0) < (el.current?.clientWidth ?? 0) / 2;
+      setHover((h) => (!here.length ? null : h && h.list[0] === here[0] && h.right === right ? h : { list: here, right }));
       const d = p.seriesData.get(candleS.current as ISeriesApi<'Candlestick'>) as { open: number; high: number; low: number; close: number } | undefined;
       if (!d || !p.time) return setLegend(null);
       const v = (p.seriesData.get(volS.current as ISeriesApi<'Histogram'>) as { value: number } | undefined)?.value ?? 0;
@@ -195,7 +257,9 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       // one session on the chart (as the userscript's chart does); the earlier days only feed the levels
       const lastDay = c.length ? String(c[c.length - 1]![0]).slice(0, 10) : day;
       const one = c.filter((k) => String(k[0]).slice(0, 10) === lastDay);
-      setCandles(one.length ? one : c);
+      const shownNow = one.length ? one : c;
+      setCandles(shownNow);
+      if (!snap) saveCandles(sym, day, shownNow);
       setErr(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -204,29 +268,85 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     }
   };
   useEffect(() => {
-    setLoading(true);
-    setCandles([]);
+    // what was last seen for this name and day shows at once, while the fresh candles are read
+    const kept = getSnapshot() ? [] : savedCandles(sym, day);
+    setLoading(!kept.length);
+    setCandles(kept);
     // a price scale the user dragged stays fixed: a new instrument (a different price range) must start automatic again, or its candles sit off the screen
     chart.current?.priceScale('right').applyOptions({ autoScale: true });
   }, [sym, day]);
   usePoll(loadCandles, live ? (stream.state === 'live' ? 60000 : 10000) : 600000, Boolean(token));
+  const shownDay = candles.length ? String(candles[candles.length - 1]![0]).slice(0, 10) : null;
+  useEffect(() => {
+    if (!token || !shownDay) return;
+    let stale = false;
+    history(token, `${addDays(shownDay, -12)} 00:00:00`, `${addDays(shownDay, -1)} 23:59:59`, 'day')
+      .then((c) => {
+        const l = c.filter((k) => String(k[0]).slice(0, 10) < shownDay).slice(-1)[0];
+        if (!stale && l) setPrevDay({ key: `${token}|${shownDay}`, close: l[4] });
+      })
+      .catch(() => undefined);
+    return () => { stale = true; };
+  }, [token, shownDay]);
 
-  // everything drawn on the chart besides the candles: OI walls, max pain, OI flow, the dead zone and the day range (fetched on load and on Refresh)
+  // everything drawn on the chart besides the candles (on load and on Refresh). Each part is asked for on its own: one slow or failed request must
+  // never leave the others blank. A failed one is tried once more, and the option chain says why when it still fails.
+  const shownKey = useRef('');
+  const [oiErr, setOiErr] = useState<string | null>(null);
+  const [again, setAgain] = useState(0);
   useOnDemand(async () => {
     void loadCandles();
     const q = `name=${encodeURIComponent(sym)}&day=${day}${asOfQuery()}`;
-    const [o, c] = await Promise.all([api<OiAnalysis>(`/oi?${q}`).catch(() => null), api<ConsLite>(`/consensus?${q}`).catch(() => null)]);
-    setOi(o && o.name === sym ? o : null);
-    if (o) { const h = JSON.stringify(o.rows); const n = Date.now(); if (oiSig.current.h !== h) oiSig.current = { h, changedAt: n }; setOiStamp({ at: n, changedAt: oiSig.current.changedAt }); }
-    setCons(c);
-    const [ol, sr] = await Promise.all([api<{ ok: boolean; plan: PlanLite | null }>(`/outlook?${q}`).catch(() => null), api<{ zones: ZoneLite[] }>(`/levels?${q}`).catch(() => null)]);
-    setPlan(ol && ol.ok ? ol.plan : null);
-    setZones(sr?.zones ?? []);
-    const [lv, fs] = await Promise.all([api<Record<string, number | null>>(`/levelprob?${q}`).catch(() => null), api<{ points: { t: string; remark: string; dir: number }[] }>(`/futures/series?${q}`).catch(() => null)]);
-    setLp(lv);
-    setFut(fs?.points ?? []);
-    api<{ points: { t: string; total: number }[] }>(`/scoreseries?${q}`).then((r) => setSc(r.points)).catch(() => undefined);
-  }, [sym, day]);
+    // an answer is dropped only when the chart has moved to another name or time, not because a newer refresh started
+    shownKey.current = q;
+    const current = (): boolean => shownKey.current === q;
+    setOiErr(null);
+    const part = <T,>(path: string, use: (v: T) => void, failed?: (why: string) => void): void => {
+      void api<T>(path)
+        .catch(async () => {
+          await new Promise((r) => window.setTimeout(r, 4000));
+          return api<T>(path);
+        })
+        .then((v) => { if (current()) use(v); })
+        .catch((e: unknown) => { if (current()) failed?.(e instanceof Error ? e.message : String(e)); });
+    };
+    part<OiAnalysis>(`/oi?${q}`, (o) => {
+      if (o.name !== sym) return;
+      setOi(o);
+      const h = JSON.stringify(o.rows);
+      const n = Date.now();
+      if (oiSig.current.h !== h) oiSig.current = { h, changedAt: n };
+      setOiStamp({ at: n, changedAt: oiSig.current.changedAt });
+    }, setOiErr);
+    part<ConsLite>(`/consensus?${q}`, setCons);
+    part<{ ok: boolean; plan: PlanLite | null }>(`/outlook?${q}`, (o) => setPlan(o.ok ? o.plan : null));
+    part<{ zones: ZoneLite[] }>(`/levels?${q}`, (r) => setZones(r.zones ?? []));
+    part<FutData>(`/futures?${q}`, (f) => setFutNow(f.name === sym && f.quote ? f : null));
+    part<DailyView>(`/insight/daily?${q}`, (v) => setDaily(v.name === sym ? v : null));
+    part<Record<string, number | null>>(`/levelprob?${q}`, setLp);
+    part<{ points: { t: string; remark: string; dir: number }[] }>(`/futures/series?${q}`, (r) => setFut(r.points ?? []));
+    part<{ points: { t: string; total: number }[] }>(`/scoreseries?${q}`, (r) => setSc(r.points));
+    if (layers.events) part<{ name: string; markers: Marker[] }>(`/insight/markers?${q}`, (r) => setMoves(r.name === sym ? r.markers ?? [] : []));
+  }, [sym, day, layers.events, again]);
+  useEffect(() => { setMoves([]); setNote([]); setHover(null); setFutNow(null); setDaily(null); setDailyOpen(false); }, [sym, day]);
+  // the markers sit on the candle where the change happened: arrows for a direction, a dot for a headline
+  useEffect(() => {
+    const cs = candleS.current;
+    if (!cs) return;
+    const have = new Set(candles.map((k) => toTime(k[0])));
+    cs.setMarkers(
+      (layers.events ? moves : [])
+        .map((m) => ({
+          time: toTime(`${day}T${m.t}:00+0530`),
+          position: m.dir > 0 ? ('belowBar' as const) : ('aboveBar' as const),
+          shape: m.dir > 0 ? ('arrowUp' as const) : m.dir < 0 ? ('arrowDown' as const) : ('circle' as const),
+          color: m.dir > 0 ? css('--up') : m.dir < 0 ? css('--dn') : css('--accent'),
+          text: m.tag,
+          size: 0.8,
+        }))
+        .filter((m) => have.has(m.time)),
+    );
+  }, [moves, layers.events, candles, day, dark]);
   useEffect(() => {
     setOi(null);
     setCons(null);
@@ -355,18 +475,33 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       lastKey = key;
       const dpr = window.devicePixelRatio || 1;
       cv.width = w * dpr;
-      cv.height = 10 * dpr;
+      cv.height = 18 * dpr;
       cv.style.width = `${w}px`;
-      cv.style.height = '10px';
+      cv.style.height = '18px';
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.clearRect(0, 0, w, 10);
+      g.clearRect(0, 0, w, 18);
       const sp = Math.max(2, c.timeScale().options().barSpacing ?? 6);
       pts.forEach((p, i) => {
         const x = xs[i];
         if (x == null || x < 0 || x > w) return;
         g.fillStyle = p.dir > 0 ? css('--up') : p.dir < 0 ? css('--dn') : css('--line');
-        g.fillRect(x - sp / 2 + 0.5, 1, Math.max(1, sp - 1), 8);
+        // touching blocks, so one reading looks like one bar
+        g.fillRect(x - sp / 2, 1, Math.max(1, sp + 0.6), 16);
       });
+      g.font = '700 10px system-ui, sans-serif';
+      g.textBaseline = 'middle';
+      g.textAlign = 'center';
+      for (const r of runs(pts, (p) => p.remark)) {
+        const x0 = xs[r.from];
+        const x1 = xs[r.to];
+        if (x0 == null || x1 == null) continue;
+        const left = Math.max(0, x0 - sp / 2);
+        const right = Math.min(w, x1 + sp / 2);
+        const text = futWords(r.key);
+        if (g.measureText(text).width + 10 > right - left) continue;
+        g.fillStyle = pts[r.from]!.dir ? '#fff' : css('--text');
+        g.fillText(text, (left + right) / 2, 9.5);
+      }
     };
     draw();
     const t = window.setInterval(draw, 300);
@@ -405,20 +540,20 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       const key = `${w}|${h}|${host.offsetTop}|${Math.round(lbWidth.current)}|${pts.length}|${xs.map((x) => (x == null ? 'n' : Math.round(x))).join(',')}|${ys.map((y) => (y == null ? 'n' : Math.round(y))).join(',')}|${dark}`;
       if (key === lastKey) return;
       lastKey = key;
-      const g = size(sCv, 26);
+      const g = size(sCv, 36);
       if (g) {
         // one bar per score slot: as wide as the candles it covers (a 5-minute slot is one candle, a 15-minute MCX slot is three), with a gap between bars
         const mins = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
         const stepMin = pts.length > 1 ? Math.max(5, mins(pts[1]!.t) - mins(pts[0]!.t)) : 5;
         const sp = Math.max(2, (c.timeScale().options().barSpacing ?? 6) * (stepMin / 5));
         g.fillStyle = css('--line');
-        g.fillRect(0, 13, w, 1);
+        g.fillRect(0, 18, w, 1);
         pts.forEach((p, i) => {
           const x = xs[i];
           if (x == null || x < -sp || x > w + sp) return;
-          const hh = Math.min(12, (Math.abs(p.total) / 8) * 12);
+          const hh = Math.min(17, (Math.abs(p.total) / 8) * 17);
           g.fillStyle = p.total > 0.5 ? css('--up') : p.total < -0.5 ? css('--dn') : css('--muted');
-          g.fillRect(x - sp / 2 + 1, p.total >= 0 ? 13 - hh : 14, Math.max(1, sp - 2), Math.max(1, hh));
+          g.fillRect(x - sp / 2 + 1, p.total >= 0 ? 18 - hh : 19, Math.max(1, sp - 2), Math.max(1.5, hh));
         });
       }
       const r = size(rCv, h);
@@ -595,15 +730,15 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
 
   const dayCandles = candles.filter((k) => k[0].slice(0, 10) === day);
   const last = dayCandles[dayCandles.length - 1];
-  const first = dayCandles[0];
-  const prevClose = candles.filter((k) => k[0].slice(0, 10) < day).slice(-1)[0]?.[4];
-  const ref = prevClose ?? first?.[1];
+  // no change is shown until the previous close is known: measuring from the open instead can even show the wrong sign
+  const ref = prevDay && prevDay.key === `${token}|${shownDay}` ? prevDay.close : null;
   const px = tick && tick.ltp > 0 && live ? tick.ltp : last?.[4];
   const chg = px != null && ref != null ? px - ref : null;
   const pct = chg != null && ref ? (chg / ref) * 100 : null;
 
   return (
     <div className={`page chart-page${embedded ? ' embedded' : ''}${active ? ' active' : ''}`} onPointerDown={onActive}>
+      <div className="pane-card">
       <header className="page-head">
         <div title={`5-minute candles · ${day}${live ? (stream.state === 'live' ? ' · live' : ' · connecting') : ''}${nextIn ? ' · ' + nextIn : ''}`}>
           <InstrumentPicker value={sym} options={options.length ? options : DEFAULT_NAMES} quick={DEFAULT_NAMES} onChange={(n) => (onName ? onName(n) : go(`chart/${encodeURIComponent(n)}/${day}`))} />
@@ -616,7 +751,14 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
           {cons && <span className={`call ${cons.outcome.includes('LONG') ? 'up' : cons.outcome.includes('SHORT') ? 'dn' : 'flat'}`}>{cons.outcome}</span>}
           {cons && <span className={`num score-chip ${tone(cons.score.score.total)}`}>score {signed(cons.score.score.total, 2)}</span>}
           {cons?.deadZoneBand && !cons.deadZoneBand.broken && <span className="chip-dz">dead zone</span>}
+          {!plan && <span className="chip-noplan" title="A plan needs the option chain and a clear direction. It appears here and on the chart when ready.">no plan yet</span>}
+          {daily?.name === sym && daily.trend && (
+            <button type="button" className={`daily-chip ${daily.trend.dir > 0 ? 'up' : daily.trend.dir < 0 ? 'dn' : ''}`} onClick={() => setDailyOpen(!dailyOpen)} aria-expanded={dailyOpen} title={`Positional view from daily candles at the close of ${daily.asOf}: ${daily.trend.verdict}`}>
+              Daily: {daily.trend.verdict.replace(/\s*\(.*\)\s*/, '')}{daily.trend.conviction != null ? ` ${daily.trend.conviction}%` : ''}{daily.trend.timing ? ` · ${daily.trend.timing}` : ''}
+            </button>
+          )}
         </div>
+        <IconButton icon="eye" label="Insights: position size, option ticket, OI movie, days like today, what changed" onClick={() => setInsight('size')} />
         <div className="quote-block">
           <div className="idx-price num">{px != null ? nf(px) : '—'}</div>
           <div className={`idx-chg num ${tone(chg)}`}>
@@ -631,7 +773,9 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         </p>
       )}
 
-      <div className={`plan-line ${plan ? (plan.long ? 'up' : 'dn') : 'none'}`}>
+      {!plan && embedded && <div className="plan-line none level">No trade plan yet</div>}
+      {plan && (
+      <div className={`plan-line ${plan.long ? 'up' : 'dn'}`}>
         {plan ? (
           <>
             <b>{plan.long ? 'LONG' : 'SHORT'} plan</b>
@@ -642,8 +786,25 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
             {plan.t1 && plan.entryPx !== plan.stop && <span className="muted">R:R {(Math.abs(plan.t1.price - plan.entryPx) / Math.abs(plan.entryPx - plan.stop)).toFixed(1)}</span>}
           </>
         ) : (
-          <span className="muted">No trade plan for {sym} yet: it needs the option chain and a clear direction. It appears here and on the chart when ready.</span>
+          null
         )}
+      </div>
+      )}
+
+      {dailyOpen && daily?.name === sym && daily.trend && (
+        <div className="fut-bar num">
+          <span><small>Positional, close of</small><b>{daily.asOf}</b></span>
+          <span><small>Entry</small><b>{daily.trend.entry != null ? nf(daily.trend.entry) : '—'}</b></span>
+          <span><small>Stop</small><b>{daily.trend.stop != null ? nf(daily.trend.stop) : '—'}</b></span>
+          <span><small>Target</small><b>{daily.trend.target != null ? nf(daily.trend.target) : '—'}</b></span>
+          {plan && daily.trend.dir !== 0 && (
+            <span className={(daily.trend.dir > 0) === plan.long ? 'up' : 'daily-against'}><b>The {plan.long ? 'long' : 'short'} plan today goes {(daily.trend.dir > 0) === plan.long ? 'with' : 'against'} it</b></span>
+          )}
+          <span><small>A swing view over days, not an intraday signal</small></span>
+        </div>
+      )}
+
+      {futNow && futNow.name === sym && <FutBar f={futNow} spot={px ?? null} commodity={isCmd} />}
       </div>
 
       {!layersIn && (
@@ -683,23 +844,69 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
               );
             })()}
         </div>
-        <div ref={el} className="chart-host" title={embedded ? 'Ctrl + scroll to zoom, drag to move, double-click the time axis to reset' : undefined} />
+        {layers.events && (note.length > 0 ? (
+          <button type="button" className="move-note" onClick={() => setNote([])} title="Close">
+            {note.map((m, i) => <MarkerNote key={i} m={m} />)}
+          </button>
+        ) : hover ? (
+          <div className={`move-note hover${hover.right ? ' right' : ''}`} role="tooltip">
+            {hover.list.map((m, i) => <MarkerNote key={i} m={m} />)}
+          </div>
+        ) : null)}
+        <div ref={el} className="chart-host" />
         <canvas ref={flowEl} className="oi-flow" aria-hidden="true" />
         <canvas ref={rrEl} className="rr-cv" aria-hidden="true" />
         <canvas ref={lbEl} className="rr-cv lb-cv" aria-hidden="true" />
-        <canvas ref={scEl} className="score-strip-cv" aria-hidden="true" />
-        {layers.score && sc.length > 0 && <span className="fut-label score-label" title="Instrument score after each slot: green up bars bullish, red down bars bearish">SCORE</span>}
-        <canvas ref={futEl} className="fut-strip-cv" aria-hidden="true" />
-        {layers.fut && fut.length > 0 && <span className="fut-label" title="Futures remark after each candle: green bullish, red bearish, grey neutral">FUT</span>}
-        {loading && <div className="chart-loading">Loading candles…</div>}
+        {/* the two strips sit under the chart, each saying in words what it reads now (or at the candle under the pointer) */}
+        {(() => {
+          const at = legend?.t ?? null;
+          const sr = readingAt(sc, at, (x, y) => scoreWord(x.total) === scoreWord(y.total));
+          const fr = readingAt(fut, at, (x, y) => x.remark === y.remark);
+          const side = (n: number): string => (n > 0 ? 'up' : n < 0 ? 'dn' : 'flat');
+          return (
+            <>
+              <div className="strip" hidden={!(layers.score && sc.length)}>
+                <div className="strip-head num">
+                  <b>Score</b>
+                  {sr && <><span className={`call ${side(sr.point.total > 0.5 ? 1 : sr.point.total < -0.5 ? -1 : 0)}`}>{signed(sr.point.total, 1)} · {scoreWord(sr.point.total)}</span><em>{at ? `at ${at}` : 'now'}, since {sr.since}</em></>}
+                  <small>all signals added up: bar up = bullish, down = bearish</small>
+                </div>
+                <canvas ref={scEl} className="score-strip-cv" aria-hidden="true" />
+              </div>
+              <div className="strip" hidden={!(layers.fut && fut.length)}>
+                <div className="strip-head num">
+                  <b>Futures</b>
+                  {fr && <><span className={`call ${side(fr.point.dir)}`}>{futWords(fr.point.remark)}</span><em>{at ? `at ${at}` : 'now'}, since {fr.since}</em></>}
+                  <small>price with open interest: green bullish, red bearish, grey unclear</small>
+                </div>
+                <canvas ref={futEl} className="fut-strip-cv" aria-hidden="true" />
+              </div>
+            </>
+          );
+        })()}
+        {loading && (
+          <div className="chart-skel" role="status" aria-label="Loading candles">
+            <div aria-hidden="true">{[42, 55, 48, 66, 58, 72, 60, 50, 63, 78, 70, 82, 74, 60, 68, 54, 62, 76, 69, 84, 72, 58, 65, 51].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}</div>
+            <span>Loading {sym} candles…</span>
+          </div>
+        )}
         {!loading && candles.length === 0 && !err && <div className="chart-loading">No candles for this day.</div>}
       </section>
-      {(!embedded || showOi) && (
-        <section className="card cv-oibars" aria-label="OI and OBV by strike">
-          <div className="card-head"><h2>OI / OBV by strike</h2><Info k="OI / OBV by strike" /><span className="muted">{oi ? `${sym} · ${oi.expiry}` : ''}</span><Stamp at={oiStamp?.at} changedAt={oiStamp?.changedAt} /></div>
-          {oi ? <OiObvBars rows={oi.rows} half={embedded ? 74 : 120} /> : <p className="muted">Reading the option chain…</p>}
+      {layers.futpanel && !(embedded && showOi) && (
+        <section className="card ff-card" aria-label="Futures price, open interest and premium">
+          <div className="card-head"><button type="button" className="fold-btn" onClick={foldFf} aria-expanded={!ffShut} aria-label={ffShut ? 'Show the futures panel' : 'Fold the futures panel'} title={ffShut ? 'Show the futures panel' : 'Fold the futures panel'}>{ffShut ? '▸' : '▾'}</button><h2>Futures panel</h2><span className="muted">{sym}</span></div>
+          {!ffShut && <FutFlow key={sym} name={sym} compact={embedded} />}
         </section>
       )}
+
+      {(!embedded || showOi) && (
+        <section className={`card cv-oibars${oiShut ? ' shut' : ''}`} aria-label="Open interest and futures panel">
+          <div className="card-head"><button type="button" className="fold-btn" onClick={foldOi} aria-expanded={!oiShut} title={oiShut ? 'Show the strike panel' : 'Fold the strike panel'} aria-label={oiShut ? 'Show the strike panel' : 'Fold the strike panel'}>{oiShut ? '▸' : '▾'}</button><h2>{embedded && oiView === 'fut' ? 'Futures' : 'OI / OBV by strike'}</h2><Info k="OI / OBV by strike" /><div className="seg oi-view" role="group" aria-label="Strike panel view"><button type="button" className={oiView === 'bars' ? 'on' : ''} aria-pressed={oiView === 'bars'} onClick={() => pickOiView('bars')}>Bars</button><button type="button" className={oiView === 'movie' ? 'on' : ''} aria-pressed={oiView === 'movie'} onClick={() => pickOiView('movie')}>OI movie</button>{embedded && <button type="button" className={oiView === 'fut' ? 'on' : ''} aria-pressed={oiView === 'fut'} onClick={() => pickOiView('fut')}>Futures</button>}</div><span className="muted">{oi ? `${sym} · ${oi.expiry}` : ''}</span><Stamp at={oiStamp?.at} changedAt={oiStamp?.changedAt} /></div>
+          {oiShut ? null : embedded && oiView === 'fut' ? <FutFlow key={sym} name={sym} compact /> : oiView === 'movie' ? <OiMoviePanel key={sym} name={sym} compact /> : oi ? <OiObvBars rows={oi.rows} half={embedded ? 74 : 120} /> : oiErr ? <p className="warn-note small-note" role="status">The option chain of {sym} could not be read: {oiErr} <button className="btn" onClick={() => setAgain((n) => n + 1)}>Try again</button></p> : <p className="muted">Reading the option chain…</p>}
+        </section>
+      )}
+
+      {insight && <InsightModal name={sym} start={insight} onClose={() => setInsight(null)} />}
 
       {scanItem && !embedded && (
         <section className="card levels-card">

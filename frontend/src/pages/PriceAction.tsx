@@ -64,7 +64,10 @@ export function PriceActionGrid() {
         // with a snapshot time set, the day stops there (the candle list is a full session)
         const snap = getSnapshot();
         const closes = c.filter((k) => String(k[0]).slice(0, 10) === d && (!snap || String(k[0]).slice(11, 16) <= snap)).map((k) => Number(k[4]));
-        const before = c.filter((k) => String(k[0]).slice(0, 10) < d);
+        // the official previous close (the daily candle), as the broker uses: the last 5-minute price of that day can differ from it
+        const back = new Date(Date.parse(`${d}T00:00:00Z`) - 12 * 86400000).toISOString().slice(0, 10);
+        const daily = await history(token, `${back} 00:00:00`, `${d} 23:59:59`, 'day').catch(() => []);
+        const before = daily.filter((k) => String(k[0]).slice(0, 10) < d);
         const prev = before.length ? Number(before[before.length - 1]![4]) : null;
         out.push({ name, closes, prev, ltp: closes[closes.length - 1] ?? null, lv });
         setTiles([...out]);

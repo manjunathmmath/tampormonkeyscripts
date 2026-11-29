@@ -127,7 +127,7 @@ export class FocusService {
       expiryToday: [],
       agreement: sg?.agreement ? { agree: sg.agreement.agree, total: sg.agreement.total, pct: sg.agreement.pct } : null,
       timing: sg?.timing ? { pct: sg.timing.pct, label: sg.timing.label } : null,
-      risk: { capital: this.d.settings.num('margin') ?? 0, riskPct: this.d.settings.num('risk_pct_per_trade') ?? 0, lot, pair },
+      risk: { maxLoss: this.d.settings.num('max_loss_per_trade') ?? 0, capital: this.d.settings.num('margin') ?? 0, riskPct: this.d.settings.num('risk_pct_per_trade') ?? 0, lot, pair },
       exit: { mode: name === 'NIFTY 50' ? 'nifty' : 'single', trend: sc?.score.current_trend ?? 0, fut: sc?.futures?.dir ?? 0, n50Fut, bnFut, squeezeActive },
       plan915: null,
     };

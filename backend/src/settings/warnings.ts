@@ -141,6 +141,9 @@ export function checkSettings(i: WarnInput): Warning[] {
   }
   const ovxLimit = num('vol_extreme_ovx');
   if (ovxLimit !== null && (ovxLimit < 20 || ovxLimit > 100)) w.push({ key: 'vol_extreme_ovx', level: 'warn', text: `${ovxLimit} is unusual for an OVX warning level (the default is 35): too low warns on every day, too high never warns.` });
+  const maxLoss = num('max_loss_per_trade');
+  const capital = num('margin');
+  if (maxLoss !== null && capital !== null && capital > 0 && maxLoss > capital * 0.05) w.push({ key: 'max_loss_per_trade', level: 'warn', text: `₹${maxLoss.toLocaleString('en-IN')} per trade is ${((maxLoss / capital) * 100).toFixed(1)}% of your account capital (most traders keep it at 1-2%). Check that Account capital is up to date.` });
   const margin = num('margin');
   if (margin !== null && margin <= 0) w.push({ key: 'margin', level: 'warn', text: 'Account capital is 0, so every position size will come out as zero.' });
   const risk = num('risk_pct_per_trade');

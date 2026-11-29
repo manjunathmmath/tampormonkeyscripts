@@ -28,6 +28,9 @@ import { McxCalc } from './pages/McxCalc';
 import { Heatmap } from './pages/Heatmap';
 import { Positions } from './pages/Positions';
 import { News } from './pages/News';
+import { Radar } from './pages/Radar';
+import { Report } from './pages/Report';
+import { Buildup } from './pages/Buildup';
 import { TradeShorts } from './pages/TradeShorts';
 import { RefreshControls, RefreshProvider } from './lib/refresh';
 import { SettingsWarnPill } from './components/SettingsWarnPill';
@@ -70,17 +73,21 @@ function Login({ onDone, error }: { onDone: () => void; error: string | null }) 
 }
 
 /** `main` items stay in the phone's bottom bar; the others live in the More sheet (all of them show in the side rail on wide screens) */
-const KNOWN = ['dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions'];
+const KNOWN = ['dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'radar', 'report', 'buildup'];
 const NAV = [
+  // the screens used all day, on top
+  { page: 'chart', label: 'Chart View', short: 'Charts', icon: 'chart', main: true, group: 'Favourites' },
+  { page: 'report', label: 'Morning report', short: 'Report', icon: 'book', main: false, group: 'Favourites' },
+  { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'markets', main: true, group: 'Favourites' },
+  { page: 'radar', label: 'Setup radar', short: 'Radar', icon: 'focus', main: false, group: 'Favourites' },
   // across both markets: what you trade from, in the order you reach for it
   { page: 'dashboard', label: 'Dashboard', icon: 'dashboard', main: true, group: 'Trade' },
   { page: 'focus', label: 'Trade Focus', short: 'Focus', icon: 'focus', main: true, group: 'Trade' },
-  { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'markets', main: true, group: 'Trade' },
-  { page: 'chart', label: 'Chart View', short: 'Charts', icon: 'chart', main: true, group: 'Trade' },
   { page: 'positions', label: 'Positions', short: 'Positions', icon: 'table', main: false, group: 'Trade' },
   { page: 'news', label: 'News & events', short: 'News', icon: 'bell', main: false, group: 'Trade' },
   // the equity and index market
   { page: 'heatmap', label: 'Heatmap', icon: 'markets', main: false, group: 'NSE' },
+  { page: 'buildup', label: 'Futures build-up', short: 'Build-up', icon: 'chart', main: false, group: 'NSE' },
   { page: 'positional', label: 'Positional', icon: 'table', main: false, group: 'NSE' },
   { page: 'scanner', label: '9:15 Scanner', icon: 'scanner', main: false, group: 'NSE' },
   { page: 'boards', label: 'Boards', icon: 'table', main: false, group: 'NSE' },
@@ -113,6 +120,24 @@ export function App() {
     if (page === 'checklist') go('focus');
   }, [page, go]);
   const online = useOnline();
+  // menu sections folded by the person (wide screens); the section of the open screen always shows
+  const [folded, setFolded] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('groot.navFold') ?? '[]') as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const foldGroup = (g: string): void => {
+    const next = folded.includes(g) ? folded.filter((x) => x !== g) : [...folded, g];
+    setFolded(next);
+    try {
+      localStorage.setItem('groot.navFold', JSON.stringify(next));
+    } catch {
+      /* not remembered */
+    }
+  };
   const [more, setMore] = useState(false);
   // the side menu can shrink to icons only (desktop), which gives the screens the full width; the choice is remembered
   const [slim, setSlim] = useState<boolean>(() => {
@@ -220,8 +245,8 @@ export function App() {
 
       <nav className="nav" aria-label="Main">
         {NAV.flatMap((n, i) => [
-          ...(i === 0 || groupStart(i) ? [<div key={`s-${n.group}`} className="nav-sec" aria-hidden="true">{n.group}</div>] : []),
-          <a key={n.page} href={`#/${n.page}`} title={n.label} aria-label={n.label} className={`${page === n.page ? 'active' : ''}${n.main ? '' : ' secondary'}${groupStart(i) ? ' grp-start' : ''}`} aria-current={page === n.page ? 'page' : undefined}>
+          ...(i === 0 || groupStart(i) ? [<button type="button" key={`s-${n.group}`} className="nav-sec" onClick={() => foldGroup(n.group)} aria-expanded={!folded.includes(n.group)}>{n.group}<i aria-hidden="true">{folded.includes(n.group) ? '▸' : '▾'}</i></button>] : []),
+          <a key={n.page} href={`#/${n.page}`} title={n.label} aria-label={n.label} className={`${page === n.page ? 'active' : ''}${n.main ? '' : ' secondary'}${groupStart(i) ? ' grp-start' : ''}${folded.includes(n.group) && page !== n.page ? ' folded' : ''}`} aria-current={page === n.page ? 'page' : undefined}>
             <Icon name={n.icon} size={22} />
             <span>{'short' in n ? n.short : n.label}</span>
           </a>,
@@ -287,6 +312,9 @@ export function App() {
           {page === 'mcxcalc' && <McxCalc />}
           {page === 'heatmap' && <Heatmap />}
           {page === 'positions' && <Positions />}
+          {page === 'radar' && <Radar go={go} />}
+          {page === 'report' && <Report go={go} />}
+          {page === 'buildup' && <Buildup go={go} />}
           {page === 'news' && <News />}
           {page === 'shorts' && <TradeShorts />}
           {page === 'watchlist' && <Watchlist go={go} />}

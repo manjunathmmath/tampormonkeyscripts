@@ -27,6 +27,8 @@ export interface PositionalRow extends Setup {
   since: Since | null;
   est?: Estimates | null;
   tradeable: boolean;
+  /** when this row was read (ms) */
+  at?: number;
 }
 
 export interface PositionalState {
@@ -155,6 +157,31 @@ export class PositionalService {
     return row;
   }
 
+  /** the daily-chart view of some names at the close of a past day, without touching the screener's own scan (the morning report) */
+  async views(day: string, names: string[], onEach?: (name: string, row: PositionalRow | null) => void): Promise<void> {
+    const nifty: { closes: number[] | null; pct: number } = { closes: null, pct: 0 };
+    try {
+      const t = this.d.tokens()['NIFTY 50'];
+      const nc = t ? await this.daily(t, LOOKBACK_DAYS, day, undefined) : [];
+      if (nc.length > 20) {
+        nifty.closes = nc.map((c) => c[4]);
+        const n = nifty.closes.length;
+        nifty.pct = ((nifty.closes[n - 1]! - nifty.closes[n - 21]!) / nifty.closes[n - 21]!) * 100;
+      }
+    } catch {
+      /* the relative-strength part is simply left out */
+    }
+    let i = 0;
+    const work = async (): Promise<void> => {
+      while (i < names.length) {
+        const name = names[i++]!;
+        const row = await this.scanOne(name, day, undefined, nifty).catch(() => null);
+        onEach?.(name, row);
+      }
+    };
+    await Promise.all(Array.from({ length: 3 }, work));
+  }
+
   private summarise(rows: PositionalRow[], niftyStats: DayStats | null): PositionalState['market'] {
     const skip = new Set(['NIFTY 50', 'NIFTY BANK', ...MCX_NAMES]);
     return { ...marketView(rows.filter((r) => !skip.has(r.name))), niftyStats };
@@ -195,7 +222,7 @@ export class PositionalService {
           st.current = name;
           try {
             const row = await this.scanOne(name, req.day, req.asOf, nifty);
-            if (row) st.rows.push(row);
+            if (row) st.rows.push({ ...row, at: Date.now() });
           } catch (e) {
             st.error = `${name}: ${(e as Error).message}`;
           }

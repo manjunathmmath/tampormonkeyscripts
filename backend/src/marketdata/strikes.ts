@@ -1,5 +1,7 @@
+import { MCX_MULT } from '../engine/focus.js';
 import { resolveExpiry } from '../engine/optionChain.js';
 import { analyse, expectedMove, legSpecs, snap, strikeStep, STRATEGIES, suggest, type Payoff, type PricedLeg, type StrategyKey } from '../engine/optionStrategy.js';
+import { riskBudget } from '../settings/budget.js';
 import type { InstrumentBook } from '../instruments/book.js';
 import type { Candle } from '../kite/client.js';
 import type { ConsensusResult } from './consensus.js';
@@ -131,7 +133,9 @@ export class StrikeService {
     }
     const priced: PricedLeg[] = legs.map((l) => ({ type: l.type, side: l.side, target: l.strike, strike: l.strike, premium: l.premium }));
     const payoff = analyse(priced);
-    const lot = rows[0]?.lotSize ?? 0;
+    // Kite lists every MCX contract with lot size 1, so a commodity uses the rupee value of a 1.00 move per lot instead
+    const lot = mcx ? (MCX_MULT[req.name] ?? 0) : (rows[0]?.lotSize ?? 0);
+    if (mcx && !lot) warnings.push(`No contract multiplier is stored for ${req.name}: no rupee figures.`);
     const perLot = payoff.ok && lot
       ? {
           maxProfit: payoff.maxProfit === 'unlimited' || payoff.maxProfit == null ? payoff.maxProfit : Math.round(payoff.maxProfit * lot),
@@ -139,7 +143,7 @@ export class StrikeService {
           netCredit: payoff.netCredit == null ? null : Math.round(payoff.netCredit * lot),
         }
       : null;
-    const budget = ((this.d.settings.num('margin') ?? 0) * (this.d.settings.num('risk_pct_per_trade') ?? 0)) / 100;
+    const budget = riskBudget(this.d.settings);
     const lotsAtRisk = perLot && typeof perLot.maxLoss === 'number' && perLot.maxLoss > 0 && budget ? Math.floor(budget / perLot.maxLoss) : null;
     if (perLot?.maxLoss === 'unlimited') warnings.push('Unlimited loss: no hedge leg. Size it by your own stop, not by this table.');
     if (dte <= 1 && def.kind === 'debit') warnings.push(`Expires in ${dte} day${dte === 1 ? '' : 's'}: a bought option loses value fast near expiry.`);

@@ -1,4 +1,9 @@
+import type { InsightService } from '../marketdata/insights.js';
+import type { ReportService } from '../marketdata/report.js';
+import type { FutFlowService } from '../marketdata/futFlow.js';
+import type { IndexOddsService } from '../marketdata/indexOdds.js';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { runBackground } from '../kite/rateLimiter.js';
 import type { McxCalcService } from '../marketdata/mcxCalc.js';
 import { expiryOverview } from '../marketdata/expiries.js';
 import type { DigestKind, DigestService } from '../marketdata/digest.js';
@@ -274,6 +279,14 @@ export interface AppDeps {
   staticDir?: string;
   /** name -> token of the app's universe (indices + F&O stocks) */
   universe?: () => Record<string, number>;
+  /** the chart insights: option ticket, OI movie, setup radar, days like today, move markers */
+  insights?: InsightService;
+  /** the staged morning report */
+  report?: ReportService;
+  /** futures price, open interest and premium; the build-up scanner */
+  futFlow?: FutFlowService;
+  /** pullback odds of an index and the log of its weighted readings */
+  indexOdds?: IndexOddsService;
   logger: Logger;
   fetchImpl?: FetchLike;
   now?: () => number;
@@ -281,7 +294,7 @@ export interface AppDeps {
 
 const PUBLIC = new Set(['/health/ping', '/auth/kite/start', '/auth/kite/callback']);
 /** Paths that belong to the API. Everything else is the frontend (static files and client-side routes), which is public: it holds no data. */
-const API_PREFIXES = ['/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/heatmap', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
+const API_PREFIXES = ['/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/heatmap', '/insight', '/report', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
 const isApiPath = (p: string): boolean => API_PREFIXES.some((x) => p === x || p.startsWith(x + '/'));
 
 /** Builds the HTTP API. Read-only: there is no route that places or changes an order. */
@@ -592,7 +605,8 @@ export function buildApp(d: AppDeps): FastifyInstance {
     const day = dayOk(q.day) ? q.day : d.defaultDay?.() ?? d.scan?.defaultDay();
     if (!day) return reply.code(400).send({ error: 'day is required' });
     const asOf = q.asOf && /^\d{2}:\d{2}$/.test(q.asOf) ? q.asOf : undefined;
-    return d.market.load({ day, asOf });
+    // the market-wide read is hundreds of calls: it waits behind the charts on screen
+    return runBackground(() => d.market!.load({ day, asOf }));
   });
 
   app.get('/leveldecision', async (req, reply) => {
@@ -833,7 +847,8 @@ export function buildApp(d: AppDeps): FastifyInstance {
     if (!day) return reply.code(400).send({ error: 'day is required' });
     const asOf = b.asOf && /^\d{2}:\d{2}$/.test(b.asOf) ? b.asOf : undefined;
     const names = Array.isArray(b.names) ? b.names.filter((n): n is string => typeof n === 'string' && n.length < 40).slice(0, 400) : d.positional.names(b.scope === 'all' || b.scope === 'nifty50' || b.scope === 'banknifty' || b.scope === 'mcx' ? b.scope : 'dashboard');
-    return d.positional.start({ day, asOf, names, fresh: !!b.fresh });
+    // a long scan waits behind the charts on screen
+    return runBackground(() => d.positional!.start({ day, asOf, names, fresh: !!b.fresh }));
   });
 
   app.post('/positional/stop', async (_req, reply) => {
@@ -922,7 +937,7 @@ export function buildApp(d: AppDeps): FastifyInstance {
     if (!day) return reply.code(400).send({ error: 'day is required' });
     const asOf = q.asOf && /^\d{2}:\d{2}$/.test(q.asOf) ? q.asOf : undefined;
     try {
-      return await d.panel.load({ day, asOf });
+      return await runBackground(() => d.panel!.load({ day, asOf }));
     } catch (e) {
       return reply.code(404).send({ error: (e as Error).message });
     }
@@ -935,7 +950,7 @@ export function buildApp(d: AppDeps): FastifyInstance {
     if (!day) return reply.code(400).send({ error: 'day is required' });
     const asOf = q.asOf && /^\d{2}:\d{2}$/.test(q.asOf) ? q.asOf : undefined;
     try {
-      return await d.overview.load({ day, asOf });
+      return await runBackground(() => d.overview!.load({ day, asOf }));
     } catch (e) {
       return reply.code(404).send({ error: (e as Error).message });
     }
@@ -955,6 +970,132 @@ export function buildApp(d: AppDeps): FastifyInstance {
     } catch (e) {
       return reply.code(404).send({ error: (e as Error).message });
     }
+  });
+
+  // one instrument, one day: the shared checks of the insight routes
+  const insightReq = (q: { name?: string; day?: string; asOf?: string }): { name: string; day: string; asOf?: string } | null => {
+    if (!q.name) return null;
+    const mcx = d.commodity ? d.commodity.names().includes(q.name) : false;
+    const day = dayOk(q.day) ? q.day : mcx ? d.mcxDefaultDay?.() ?? d.defaultDay?.() : d.defaultDay?.() ?? d.scan?.defaultDay();
+    return day ? { name: q.name, day, asOf: q.asOf && /^\d{2}:\d{2}$/.test(q.asOf) ? q.asOf : undefined } : null;
+  };
+  for (const [path, run] of [
+    ['/insight/oimovie', (i: InsightService, r: { name: string; day: string; asOf?: string }) => i.movie(r)],
+    ['/insight/similar', (i: InsightService, r: { name: string; day: string; asOf?: string }) => i.similar(r)],
+    ['/insight/markers', (i: InsightService, r: { name: string; day: string; asOf?: string }) => i.markers(r)],
+  ] as const) {
+    app.get(path, async (req, reply) => {
+      if (!d.insights) return reply.code(503).send({ error: 'insights_not_available' });
+      const r = insightReq(req.query as { name?: string; day?: string; asOf?: string });
+      if (!r) return reply.code(400).send({ error: 'name and day are required' });
+      try {
+        return await run(d.insights, r);
+      } catch (e) {
+        return reply.code(404).send({ error: (e as Error).message });
+      }
+    });
+  }
+
+  app.get('/insight/size', async (req, reply) => {
+    if (!d.insights) return reply.code(503).send({ error: 'insights_not_available' });
+    const r = insightReq(req.query as { name?: string; day?: string; asOf?: string });
+    return r ? d.insights.size(r) : reply.code(400).send({ error: 'name and day are required' });
+  });
+
+  app.get('/report', async (req, reply) => {
+    if (!d.report) return reply.code(503).send({ error: 'report_not_available' });
+    const day = (req.query as { day?: string }).day;
+    return d.report.state(dayOk(day) ? day : undefined);
+  });
+
+  // runs in the background: the full read takes minutes, the screen polls GET /report
+  app.post('/report/run', async (req, reply) => {
+    if (!d.report) return reply.code(503).send({ error: 'report_not_available' });
+    const stage = (req.body as { stage?: string } | undefined)?.stage;
+    if (stage !== 'first' && stage !== 'shortlist' && stage !== 'trade' && stage !== 'follow') return reply.code(400).send({ error: 'stage must be first, shortlist, trade or follow' });
+    if (d.report.state().running) return { started: false };
+    void (stage === 'follow' ? d.report.follow() : d.report.run(stage)).catch(() => undefined);
+    return { started: true };
+  });
+
+  app.get('/insight/daily', async (req, reply) => {
+    if (!d.report) return reply.code(503).send({ error: 'report_not_available' });
+    const r = insightReq(req.query as { name?: string; day?: string });
+    if (!r) return reply.code(400).send({ error: 'name and day are required' });
+    try {
+      return await d.report.dailyView(r.day, r.name);
+    } catch (e) {
+      return reply.code(404).send({ error: (e as Error).message });
+    }
+  });
+
+  app.get('/insight/futflow', async (req, reply) => {
+    if (!d.futFlow) return reply.code(503).send({ error: 'futflow_not_available' });
+    const r = insightReq(req.query as { name?: string; day?: string; asOf?: string });
+    if (!r) return reply.code(400).send({ error: 'name and day are required' });
+    try {
+      return await d.futFlow.flow(r);
+    } catch (e) {
+      return reply.code(404).send({ error: (e as Error).message });
+    }
+  });
+
+  app.get('/insight/buildup', async (req, reply) => {
+    if (!d.futFlow) return reply.code(503).send({ error: 'futflow_not_available' });
+    return d.futFlow.buildup((req.query as { refresh?: string }).refresh === '1');
+  });
+
+  app.get('/insight/indexodds', async (req, reply) => {
+    if (!d.indexOdds) return reply.code(503).send({ error: 'indexodds_not_available' });
+    const r = insightReq(req.query as { name?: string; day?: string });
+    if (!r) return reply.code(400).send({ error: 'name and day are required' });
+    try {
+      return await d.indexOdds.odds(r.name, r.day);
+    } catch (e) {
+      return reply.code(404).send({ error: (e as Error).message });
+    }
+  });
+
+  app.get('/insight/breadthlog', async (req, reply) => {
+    if (!d.indexOdds) return reply.code(503).send({ error: 'indexodds_not_available' });
+    const q = req.query as { day?: string };
+    const day = dayOk(q.day) ? q.day : d.defaultDay?.() ?? d.scan?.defaultDay();
+    if (!day) return reply.code(400).send({ error: 'day is required' });
+    return { rows: await d.indexOdds.log(day) };
+  });
+
+  app.post('/insight/breadthlog', async (req, reply) => {
+    if (!d.indexOdds) return reply.code(503).send({ error: 'indexodds_not_available' });
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const pct = (k: string): number => Math.max(0, Math.min(100, Number(b[k]) || 0));
+    if (!dayOk(b['day'] as string) || (b['index'] !== 'NIFTY 50' && b['index'] !== 'NIFTY BANK')) return reply.code(400).send({ error: 'day and index are required' });
+    d.indexOdds.record({ day: b['day'] as string, index: b['index'] as string, bull: pct('bull'), bear: pct('bear'), scanned: pct('scanned'), earlyUp: pct('earlyUp'), earlyDown: pct('earlyDown'), lateUp: pct('lateUp'), lateDown: pct('lateDown') });
+    return { ok: true };
+  });
+
+  app.get('/insight/ticket', async (req, reply) => {
+    if (!d.insights) return reply.code(503).send({ error: 'insights_not_available' });
+    const q = req.query as { name?: string; day?: string; asOf?: string; dir?: string; entry?: string; stop?: string; t1?: string; t2?: string };
+    const r = insightReq(q);
+    const num = (v?: string): number | null => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+    const entry = num(q.entry);
+    const stop = num(q.stop);
+    if (!r || !entry || !stop || (q.dir !== '1' && q.dir !== '-1')) return reply.code(400).send({ error: 'name, dir (1 or -1), entry and stop are required' });
+    try {
+      return await d.insights.ticket(r, { long: q.dir === '1', entry, stop, t1: num(q.t1), t2: num(q.t2) });
+    } catch (e) {
+      return reply.code(404).send({ error: (e as Error).message });
+    }
+  });
+
+  app.get('/insight/radar', async (req, reply) => {
+    if (!d.insights) return reply.code(503).send({ error: 'insights_not_available' });
+    const q = req.query as { names?: string; day?: string; asOf?: string };
+    const names = [...new Set((q.names ?? '').split(',').map((n) => n.trim()).filter(Boolean))].slice(0, 24);
+    if (!names.length) return reply.code(400).send({ error: 'names are required' });
+    const dayFor = (name: string): string => insightReq({ name, day: q.day })?.day ?? '';
+    const asOf = q.asOf && /^\d{2}:\d{2}$/.test(q.asOf) ? q.asOf : undefined;
+    return { rows: await d.insights.radar(names, dayFor, asOf) };
   });
 
   app.get('/alerts', async (req, reply) => {

@@ -7,6 +7,11 @@ import { FileStore } from './store/fileStore.js';
 import { KiteTokenStore } from './auth/kiteAuth.js';
 import { KiteClient } from './kite/client.js';
 import { buildApp } from './api/app.js';
+import { InsightService } from './marketdata/insights.js';
+import { ReportService } from './marketdata/report.js';
+import { FutFlowService } from './marketdata/futFlow.js';
+import { IndexOddsService } from './marketdata/indexOdds.js';
+import { foStockSymbols } from './instruments/universe.js';
 import { loadInstruments, istDay } from './instruments/loader.js';
 import type { InstrumentBook } from './instruments/book.js';
 import { KiteTicker } from './kite/ticker.js';
@@ -54,7 +59,7 @@ import { OrderFlowService } from './marketdata/orderFlow.js';
 import { VolIndexService } from './marketdata/volIndex.js';
 import { SettingsService } from './settings/settings.js';
 import { defaultMcxDay } from './marketdata/days.js';
-import { setDayRules } from './marketdata/history.js';
+import { previousDayFor, setDayRules } from './marketdata/history.js';
 import { nearestFuture, setMcxFutureExpiryPref } from './marketdata/futures.js';
 import { CommodityGlobalService, CommodityService, isCommodity } from './marketdata/commodity.js';
 import { Progress } from './marketdata/progress.js';
@@ -462,6 +467,10 @@ async function main(): Promise<void> {
     today: () => new Date(Date.now() + 19800000).toISOString().slice(0, 10),
     outlookOn: () => settings.bool('outlook_alert'),
     holdMin: () => settings.num('alert_hold_min') ?? 15,
+    entryNames: () => [
+      ...['NIFTY 50', 'NIFTY BANK', 'SENSEX'].map((name) => ({ name, mcx: false })),
+      ...['GOLDM', 'SILVERM', 'CRUDEOILM', 'NATGASMINI'].filter((n) => isCommodity(book, n)).map((name) => ({ name, mcx: true })),
+    ],
     outlook: async (name) => (await outlookSvc.plan({ name, day: new Date(Date.now() + 19800000).toISOString().slice(0, 10) })) as never,
     notify: async (text) => {
       const tok = String(settings.get('telegram_bot_token') || '');
@@ -708,7 +717,62 @@ async function main(): Promise<void> {
     void runBackground(() => trackingSvc.tick()).catch(() => undefined);
   }, 60_000);
   alertTimer.unref();
+  const insightSvc = new InsightService({
+    book: () => book, tokens: tokensAll, isMcx: (n) => isCommodity(book, n), history, chains, strikes: strikeSvc, score, consensus: consensusSvc, settings,
+    plan: (r) => outlookSvc.plan(r),
+    headlines: () => newsSvc.headlines(),
+  });
+  const reportPositional = new PositionalService({
+      book: () => book,
+      indexNames: (ix) => (ix === 'NIFTY 50' ? indexWeights.get()?.nifty50 : indexWeights.get()?.bank) ?? [],
+      tokens: () => universe,
+      history,
+      dashboardNames: () => {
+        const t = indexWeights.get()?.top10;
+        return t ? [...Object.keys(t['NIFTY 50']), ...Object.keys(t['NIFTY BANK'])] : [];
+      },
+    });
+  const reportSvc = new ReportService({
+    positional: (day, names, onEach) => reportPositional.views(day, names, onEach),
+    previousDay: (day) => previousDayFor('NIFTY 50', day, holidays()),
+    dataDir: cfg.DATA_DIR,
+    stocks: () => (book ? foStockSymbols(book).filter((n) => universe[n]) : []),
+    tokens: tokensAll,
+    quote: (keys) => kite.quote(keys),
+    zones: (day) => Object.fromEntries(Object.entries(scanSvc.state(day).items).map(([n, it]) => [n, (it as { zone?: string }).zone])),
+    scan: (day) => void scanSvc.start(day, false),
+    history, consensus: consensusSvc, oi,
+    plan: (r) => outlookSvc.plan(r),
+    size: (r) => insightSvc.size(r),
+    ticket: (r, p) => insightSvc.ticket(r, p),
+    news: async (day) => {
+      const ev = await newsSvc.events().catch(() => null);
+      const hd = await newsSvc.headlines().catch(() => null);
+      return {
+        events: (ev?.items ?? []).filter((e) => new Date(e.ts + 19800000).toISOString().slice(0, 10) === day && e.india.level !== 'LOW').map((e) => ({ time: new Date(e.ts + 19800000).toISOString().slice(11, 16), title: e.title })),
+        heads: (hd?.items ?? []).filter((h) => h.tag.level === 'HIGH' && Date.now() - h.ts < 14 * 3600000).slice(0, 8).map((h) => h.title),
+      };
+    },
+    expiryToday: (day) => (book ? [['NIFTY', 'NFO'], ['BANKNIFTY', 'NFO'], ['SENSEX', 'BFO']].filter(([u, ex]) => book!.expiries(ex!, u!)[0] === day).map(([u]) => u!) : []),
+    day: () => (settings.get('current_day_date') as string) || sessionSvc.nseDay(),
+    clock: () => { const t = new Date(Date.now() + 19800000).toISOString(); return { today: t.slice(0, 10), time: t.slice(11, 16) }; },
+    background: runBackground,
+    notify: async (text) => { if (settings.bool('tg_report')) await sendTelegram(text); },
+  });
+  setInterval(() => { if (book && tokens.validToken()) void reportSvc.tick().catch((e: Error) => log.warn({ err: { message: e.message } }, 'morning report failed')); }, 30_000).unref();
+  const futFlowSvc = new FutFlowService({
+    book: () => book, tokens: tokensAll, history, quote: (keys) => kite.quote(keys), background: runBackground,
+    stocks: () => (book ? foStockSymbols(book).filter((n) => universe[n]) : []),
+    isMcx: (n) => isCommodity(book, n),
+    previousDay: (day) => previousDayFor('NIFTY 50', day, holidays()),
+    day: () => (settings.get('current_day_date') as string) || sessionSvc.nseDay(),
+  });
+  const indexOddsSvc = new IndexOddsService({ tokens: () => universe, history, store });
   const app = buildApp({
+    indexOdds: indexOddsSvc,
+    futFlow: futFlowSvc,
+    report: reportSvc,
+    insights: insightSvc,
     appSecret: cfg.APP_SECRET,
     apiKey: cfg.KITE_API_KEY,
     apiSecret: cfg.KITE_API_SECRET,
@@ -738,16 +802,7 @@ async function main(): Promise<void> {
     refresher,
     progress,
     orderFlow,
-    positional: new PositionalService({
-      book: () => book,
-      indexNames: (ix) => (ix === 'NIFTY 50' ? indexWeights.get()?.nifty50 : indexWeights.get()?.bank) ?? [],
-      tokens: () => universe,
-      history,
-      dashboardNames: () => {
-        const t = indexWeights.get()?.top10;
-        return t ? [...Object.keys(t['NIFTY 50']), ...Object.keys(t['NIFTY BANK'])] : [];
-      },
-    }),
+    positional: reportPositional,
     curve: curveSvc,
     squeeze: squeezeSvc,
     weightedOi: new WeightedOiService({ progress, oi, top10: () => indexWeights.get()?.top10 }),

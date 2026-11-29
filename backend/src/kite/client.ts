@@ -93,7 +93,12 @@ export class KiteClient {
 
   /** Full quotes (OHLC, volume, OI, depth). Up to 500 at a time. */
   quote(instruments: string[]): Promise<Record<string, unknown>> {
-    return this.cache.getOrLoad(`quote:${instruments.join(',')}`, 800, () => this.json('/quote', { i: instruments }, 'quote'));
+    return this.cache.getOrLoad(`quote:${instruments.join(',')}`, 800, async () => {
+      const q = await this.json<Record<string, { volume?: number; volume_traded?: number }>>('/quote', { i: instruments }, 'quote');
+      // the day's volume has been seen under either name: every reader gets it as `volume`
+      for (const x of Object.values(q)) if (x && !x.volume && x.volume_traded) x.volume = x.volume_traded;
+      return q as Record<string, unknown>;
+    });
   }
 
   /** Account margins by segment (read-only). */

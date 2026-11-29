@@ -25,6 +25,8 @@ export interface AlertDeps {
   /** the Probable trade plan of an index (null / not ok when none); used only when `outlookOn` is true */
   outlook?: (name: string) => Promise<{ ok?: boolean; spot?: number; plan?: { long: boolean; entryPx: number; stop: number } | null } | null>;
   outlookOn?: () => boolean;
+  /** the names the entry-zone alert follows (default: the three indices) */
+  entryNames?: () => { name: string; mcx: boolean }[];
   /** minutes to hold a repeat squeeze alert for the same name (a name that keeps flipping between short covering and long unwinding); 0 = off */
   holdMin?: () => number;
 }
@@ -118,17 +120,19 @@ export class AlertService {
 
   private entrySeen = new Set<string>();
 
-  /** Probable trade: one alert per index and plan when price comes within 0.15% of the entry zone (the plan, not an order) */
+  /** Probable trade: one alert per name and plan when price comes within 0.15% of the entry zone (the plan, not an order) */
   async entryTick(): Promise<Alert[]> {
     const now = (this.d.now ?? Date.now)();
-    if (!this.d.outlook || !this.d.outlookOn?.() || !inWindow(false, now)) return [];
+    if (!this.d.outlook || !this.d.outlookOn?.()) return [];
     const fresh: Alert[] = [];
-    for (const name of ['NIFTY 50', 'NIFTY BANK', 'SENSEX']) {
+    const names = this.d.entryNames?.() ?? ['NIFTY 50', 'NIFTY BANK', 'SENSEX'].map((name) => ({ name, mcx: false }));
+    for (const { name, mcx } of names) {
+      if (!inWindow(mcx, now)) continue;
       try {
         const o = await this.d.outlook(name);
         const p = o?.ok && o.plan ? o.plan : null;
         if (!p || !o?.spot) continue;
-        const key = `${this.d.today(false)}|${name}|${p.long ? 'L' : 'S'}|${Math.round(p.entryPx)}`;
+        const key = `${this.d.today(mcx)}|${name}|${p.long ? 'L' : 'S'}|${Math.round(p.entryPx)}`;
         if (this.entrySeen.has(key) || Math.abs(o.spot - p.entryPx) / o.spot > 0.0015) continue;
         this.entrySeen.add(key);
         const a: Alert = { id: ++this.seq, at: now, name, kind: 'ENTRY_ZONE', title: `ENTRY ZONE: ${name}`, text: `Price ${Math.round(o.spot)} reached the ${p.long ? 'LONG' : 'SHORT'} entry zone ${Math.round(p.entryPx)} of the Probable trade (stop ${Math.round(p.stop)}). This is the plan's level, not an instruction to trade.`, clearedAt: null };

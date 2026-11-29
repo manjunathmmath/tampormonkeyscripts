@@ -1,4 +1,5 @@
 import { Icon } from '../components/Icon';
+import { SizeCard } from '../components/Insights';
 import { Info } from '../components/Info';
 import { IconButton } from '../components/IconButton';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -32,11 +33,11 @@ const BUILT_IN: ChartSet[] = [
   { label: 'MCX', names: ['GOLDM', 'SILVERM', 'CRUDEOILM', 'NATGASMINI'] },
 ];
 const ZONES = ['AST', 'ASO', 'B/W', 'BSO', 'BST'] as const;
-const NONE: Layers = { levels: false, walls: false, flow: false, range: false, dead: false, zones: false, trade: false, prob: false, fut: false, score: false };
+const NONE: Layers = { levels: false, walls: false, flow: false, range: false, dead: false, zones: false, trade: false, prob: false, fut: false, score: false, events: false, futpanel: false };
 const PRESETS: Record<Preset, Layers> = {
   Clean: { ...NONE, levels: true },
   Standard: { ...NONE, levels: true, walls: true, range: true, dead: true, zones: true, trade: true, prob: true },
-  Full: { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, fut: true, score: true },
+  Full: { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, fut: true, score: true, events: true, futpanel: true },
 };
 
 const rd = <T,>(k: string, d: T): T => {
@@ -208,7 +209,7 @@ function Inspector({ name }: { name: string }) {
       <h3>{name}</h3>
       <div className="chips" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={`chip sm ${tab === t ? 'on' : ''}`} onClick={() => pick(t)}>{t}</button>)}</div>
       {tab === 'Gates' && <FocusBody name={name} />}
-      {tab === 'Trade' && <OutlookCard name={name} />}
+      {tab === 'Trade' && <><OutlookCard name={name} /><SizeCard name={name} /></>}
       {tab === 'Levels' && <SupportResistanceCard name={name} />}
       {tab === 'Agreement' && <SignalsCard name={name} />}
       {tab === 'Positional' && <PositionalTab name={name} />}
@@ -252,8 +253,10 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
     window.addEventListener('orientationchange', f);
     return () => { window.removeEventListener('resize', f); window.removeEventListener('orientationchange', f); };
   }, []);
-  const wide = size.w >= 1500 && size.h >= 760;
-  const [boardDocked, setBoardDocked] = useState<boolean>(() => rd(BOARD_KEY, true));
+  // fitted to the window from a laptop up, also with the browser zoomed in (about 1280 by 620); a short window starts with the lower panel folded
+  const wide = size.w >= 1280 && size.h >= 620;
+  const short = wide && size.h < 820;
+  const [boardDocked, setBoardDocked] = useState<boolean>(() => rd(BOARD_KEY, window.innerWidth >= 1500));
   const [inspDocked, setInspDocked] = useState<boolean>(() => rd(INSP_KEY, false));
   const [drawer, setDrawer] = useState<'board' | 'insp' | null>(null);
   const board = wide ? boardDocked : drawer === 'board';
@@ -329,9 +332,9 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
     const fit = (): void => {
       const e = root.current;
       if (!e) return;
-      if (!(window.innerWidth >= 1500 && window.innerHeight >= 760) || document.body.classList.contains('cv-full')) { e.style.height = ''; return; }
+      if (!(window.innerWidth >= 1280 && window.innerHeight >= 620) || document.body.classList.contains('cv-full')) { e.style.height = ''; return; }
       const top = e.getBoundingClientRect().top + window.scrollY;
-      e.style.height = `${Math.max(560, window.innerHeight - top - 54)}px`;
+      e.style.height = `${Math.max(480, window.innerHeight - top - 54)}px`;
     };
     fit();
     const t = window.setInterval(fit, 600);
@@ -353,7 +356,7 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
   // never squeeze a chart below about 440px: fewer columns instead (the charts then stack and the page scrolls)
   const cols = gridW ? Math.max(1, Math.min(wanted, Math.floor((gridW + 10) / 450))) : wanted;
   return (
-    <div className={`chartview ${wide && !full ? 'wide' : 'compact'}${full ? ' full' : ''}`} ref={root}>
+    <div className={`chartview ${wide ? 'wide' : 'compact'}${short ? ' short' : ''}${full ? ' full' : ''}`} ref={root}>
       <div className="cv-bar">
         <div className="seg" role="group" aria-label="Charts">
           <span className="seg-l">Charts</span>
@@ -377,18 +380,18 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
         <IconButton icon="options" label="OI / OBV bars under each chart" on={showOi} onClick={() => { setOiPref(!showOi); wr('groot.cv.oi', !showOi); }} />
         <IconButton icon="expand" label={full ? 'Leave full screen (Esc)' : 'Full screen charts'} on={full} onClick={() => setFull(!full)} />
         <IconButton icon="refresh" label="Refresh all charts" onClick={() => void refresh()} />
+        <span className="cv-about"><Info k="chart view" />{marks[cur] && <small title="Trade Focus of the selected chart">{cur}: {marks[cur]!.call}{marks[cur]!.conf ? ` (${marks[cur]!.conf})` : ''}</small>}</span>
       </div>
       <div className="cv-body">
         {!wide && drawer && <div className="cv-backdrop" onClick={() => setDrawer(null)} aria-hidden="true" />}
         {board && <Board onPick={(n) => { setName(act, n); if (!wide) setDrawer(null); }} current={cur} marks={marks} setMarks={setMarks} narrow={narrow} />}
         <div className={`cv-grid${layout === 3 && cols === 2 ? ' odd' : ''}`} ref={gridRef} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ['--cvh' as string]: `max(${narrow ? 300 : 280}px, calc((100dvh - ${narrow ? 300 : 260}px) / ${Math.ceil(layout / cols)}))` }}>
           {panes.slice(0, layout).map((n, i) => (
-            <ChartPage key={i} name={n} day={day} go={go} dark={dark} embedded showOi={showOi} layersIn={layers} onName={(x) => setName(i, x)} active={layout > 1 && act === i} onActive={() => setAct(i)} />
+            <ChartPage key={i} name={n} day={day} go={go} dark={dark} embedded short={short} showOi={showOi} layersIn={layers} onName={(x) => setName(i, x)} active={layout > 1 && act === i} onActive={() => setAct(i)} />
           ))}
         </div>
         {insp && <Inspector name={cur} />}
       </div>
-      <p className="small-note cv-foot">Selected chart: <b>{cur}</b>{marks[cur] ? ` · Trade Focus: ${marks[cur]!.call}${marks[cur]!.conf ? ` (${marks[cur]!.conf})` : ''}` : ''}. Levels, walls and plans are where several sources agree; they are not a forecast and nothing here places an order.</p>
     </div>
   );
 }

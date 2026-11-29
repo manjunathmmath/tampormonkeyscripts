@@ -71,7 +71,7 @@ export interface FocusIn {
   expiryToday: string[];
   agreement: { agree: number; total: number; pct: number } | null;
   timing: { pct: number; label: string } | null;
-  risk: { capital: number; riskPct: number; lot: { lot: number; src: 'mcx' | 'futures' | 'options' | '' }; pair: { entry: number; stop: number } | null };
+  risk: { maxLoss?: number; capital: number; riskPct: number; lot: { lot: number; src: 'mcx' | 'futures' | 'options' | '' }; pair: { entry: number; stop: number } | null };
   exit: { mode: 'nifty' | 'single'; trend: number; fut: number; n50Fut: number; bnFut: number; squeezeActive: boolean };
   plan915: { outcome: string; level: string } | null;
 }
@@ -333,7 +333,8 @@ function riskRow(i: FocusIn, dir: number, word: string, vd: FVerdict | null): Fo
   const other = cands.find((c) => c !== prim) ?? null;
   const { capital: cap, riskPct: pct } = i.risk;
   const lot = i.risk.lot.lot;
-  const budget = (cap * pct) / 100;
+  const fixed = i.risk.maxLoss && i.risk.maxLoss > 0 ? i.risk.maxLoss : 0;
+  const budget = fixed || (cap * pct) / 100;
   const size = (c: { entry: number; stop: number }): { step: number; pctp: number; perLot: number; lots: number | null } => {
     const step = Math.abs(c.entry - c.stop);
     const perLot = lot ? step * lot : 0;
@@ -346,14 +347,14 @@ function riskRow(i: FocusIn, dir: number, word: string, vd: FVerdict | null): Fo
     const so = size(other);
     r.detail.push(`The other reference, ${other.src}: stop ${fN(other.stop)}, ${fN(so.step)} pts (${so.pctp.toFixed(2)}%) from ${fN(other.entry)}${so.lots != null ? ` · ${so.lots >= 1 ? `${so.lots} lot${so.lots > 1 ? 's' : ''} fit` : 'not even 1 lot fits'}` : ''}.`);
   }
-  if (!cap || !lot) {
+  if ((!cap && !fixed) || !lot) {
     r.tone = 'warn';
-    r.line = base + (!cap ? '. Set Account capital in Settings to see the rupee risk.' : `. The lot size for ${i.name} is not known.`);
+    r.line = base + (!cap && !fixed ? '. Set Account capital in Settings to see the rupee risk.' : `. The lot size for ${i.name} is not known.`);
     return r;
   }
   r.tone = sp.lots != null && sp.lots >= 1 ? 'good' : 'warn';
-  r.line = `${base} · risk budget ₹${fmt(budget)} (${pct}% of ₹${fmt(cap)}) · ${sp.lots != null && sp.lots >= 1 ? `${sp.lots} lot${sp.lots > 1 ? 's' : ''} fit` : 'not even 1 lot fits'} (futures-equivalent, ${i.risk.lot.src === 'mcx' ? `₹${lot} per 1.00 move per lot` : `lot ${lot}${i.risk.lot.src === 'options' ? ', from the option rows' : ''}`})`;
-  r.detail.push(`One lot loses about ₹${fmt(sp.perLot)} to that stop${i.risk.lot.src === 'mcx' ? " (the per-point value is assumed from the MCX contract size: check it against your broker's margin calculator)" : ''}. Arithmetic on your own Settings (Account capital and risk % per trade), not sizing advice; margin and brokerage are not included.`);
+  r.line = `${base} · risk budget ₹${fmt(budget)} (${fixed ? 'your most per trade' : `${pct}% of ₹${fmt(cap)}`}) · ${sp.lots != null && sp.lots >= 1 ? `${sp.lots} lot${sp.lots > 1 ? 's' : ''} fit` : 'not even 1 lot fits'} (futures-equivalent, ${i.risk.lot.src === 'mcx' ? `₹${lot} per 1.00 move per lot` : `lot ${lot}${i.risk.lot.src === 'options' ? ', from the option rows' : ''}`})`;
+  r.detail.push(`One lot loses about ₹${fmt(sp.perLot)} to that stop${i.risk.lot.src === 'mcx' ? " (the per-point value is assumed from the MCX contract size: check it against your broker's margin calculator)" : ''}. Arithmetic on your own Settings (the most per trade, or account capital and risk %), not sizing advice; margin and brokerage are not included.`);
   void word;
   return r;
 }
