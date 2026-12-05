@@ -155,6 +155,10 @@ export interface OiStrikeView {
   ceLabel: string;
   peLabel: string;
   score: number;
+  ltpCE?: number | null;
+  ltpPE?: number | null;
+  pctCE?: number | null;
+  pctPE?: number | null;
 }
 
 export interface WallInfo {
@@ -165,6 +169,7 @@ export interface WallInfo {
 }
 
 export interface OiAnalysis {
+  unit?: 'lakh' | 'thousands';
   name: string;
   day: string;
   expiry: string;

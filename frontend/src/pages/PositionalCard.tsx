@@ -60,7 +60,7 @@ export function PositionalCard() {
       {!s ? (
         <Loading what="the screener" err={err} />
       ) : !scanned ? (
-        <p className="muted">Not scanned yet. Pick a scan above.</p>
+        <p className="muted state-note">Not scanned yet. Pick a scan above.</p>
       ) : (
         <>
           {s.running && <p className="small-note">Scanning {s.done} of {s.total}{s.current ? ` — ${s.current}` : ''}…</p>}

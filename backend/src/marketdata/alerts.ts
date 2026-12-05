@@ -2,7 +2,7 @@ export interface Alert {
   id: number;
   at: number;
   name: string;
-  kind: 'SHORT_COVERING' | 'LONG_UNWINDING' | 'ENTRY_ZONE' | 'LEVEL_NEAR' | 'LEVEL_AT' | 'NEWS' | 'EVENT' | 'SYSTEM';
+  kind: 'SHORT_COVERING' | 'LONG_UNWINDING' | 'ENTRY_ZONE' | 'LEVEL_NEAR' | 'LEVEL_AT' | 'PRICE' | 'NEWS' | 'EVENT' | 'SYSTEM';
   title: string;
   /** what to do about it */
   text: string;

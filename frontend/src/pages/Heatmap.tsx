@@ -100,8 +100,8 @@ export function Heatmap() {
       </header>
       {snap && <p className="small-note warn-note">A snapshot time is set ({snap}), but the heatmap shows live prices: it does not follow a snapshot.</p>}
       {err && <p className="banner err">{err}</p>}
-      {!d && !err && <p className="muted">Reading the live prices…</p>}
-      {d && !rows.length && <p className="muted">No live prices yet ({d.total} instruments are followed). The heatmap fills as soon as the live feed delivers; check Data engine if it stays empty.</p>}
+      {!d && !err && <p className="muted state-note is-loading">Reading the live prices…</p>}
+      {d && !rows.length && <p className="muted state-note">No live prices yet ({d.total} instruments are followed). The heatmap fills as soon as the live feed delivers; check Data engine if it stays empty.</p>}
       {d && rows.length > 0 && (
         <>
           <div className="learn-bar">

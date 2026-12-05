@@ -218,12 +218,9 @@ export function Positional({ go }: { go: (p: string) => void }) {
         <td><span className={`vchip ${verdictTone(r.verdict)}`}>{r.verdict}</span></td>
         <td className="num"><b>{r.convictionPct ?? '—'}</b>{r.convictionPct != null && '%'}</td>
         <td className="num">{r.ltp.toFixed(1)}</td>
-        <td title={r.primary?.label}>{r.trendLabel}</td>
-        <td className={`num ${tone(r.pctChg20)}`}>{signed(r.pctChg20, 1)}%</td>
-        <td>{r.breakoutLabel}</td>
-        <td className={`num ${tone(r.relStrength)}`}>{signed(r.relStrength, 1)}%</td>
-        <td>{r.oiLabel}</td>
-        <td>{r.curveLabel}</td>
+        <td title={r.primary?.label}>{r.trendLabel}<small className="muted block">{r.breakoutLabel}</small></td>
+        <td className="num"><span className={tone(r.pctChg20)}>{signed(r.pctChg20, 1)}%</span><small className={`block ${tone(r.relStrength)}`}>{signed(r.relStrength, 1)}%</small></td>
+        <td>{r.oiLabel}<small className="muted block">{r.curveLabel}</small></td>
         <td className={`num ${tone(r.overlayTotal)}`}>{r.overlayTotal.toFixed(1)}</td>
         <td className={tone(r.since?.favPct ?? 0)}>{r.since ? `${r.since.atLeast ? '≥' : ''}${r.since.days}d · ${signed(r.since.favPct ?? 0, 1)}% · ${timingOf(r)}` : '—'}</td>
         <td className="num">
@@ -236,7 +233,7 @@ export function Positional({ go }: { go: (p: string) => void }) {
       </tr>
       {open === r.name && (
         <tr className="pdetail">
-          <td colSpan={16}>
+          <td colSpan={13}>
             <p><b>View:</b> {r.primary?.label ?? '—'}</p>
             {r.since && <p><b>Timing:</b> {txt(r.since.advice)}</p>}
             {r.extensionNote && <p><b>Stretch:</b> {txt(r.extensionNote)}</p>}
@@ -328,7 +325,7 @@ export function Positional({ go }: { go: (p: string) => void }) {
       ) : !s ? (
         <Loading what="the screener" err={err} />
       ) : !scanned ? (
-        <p className="muted">Not scanned yet. Pick what to scan above and press Scan.</p>
+        <p className="muted state-note">Not scanned yet. Pick what to scan above and press Scan.</p>
       ) : (
         <>
           <div className="pos-tabs" role="tablist" aria-label="Verdict">
@@ -383,13 +380,13 @@ export function Positional({ go }: { go: (p: string) => void }) {
           <div className="tablewrap pos-table">
             <table className="tbl">
               <thead>
-                <tr><th>Symbol</th><th>Verdict</th><th>Conv.</th><th>LTP</th><th>Trend / stage</th><th>20D</th><th>Breakout</th><th>Rel. strength</th><th>Futures OI</th><th>Curve</th><th>Overlay</th><th>View since · timing</th><th>Entry</th><th>Target</th><th>Stop</th><th>R:R</th></tr>
+                <tr><th>Symbol</th><th>Verdict</th><th>Conv.</th><th>LTP</th><th>Trend · breakout</th><th title="Price change over 20 days, and below it the strength against the index">20D · vs index</th><th>Futures OI · curve</th><th>Overlay</th><th>View since · timing</th><th>Entry</th><th>Target</th><th>Stop</th><th>R:R</th></tr>
               </thead>
               <tbody>
                 {groups.map((g) => (
                   <GroupRows key={g.key || 'all'} g={g} folded={!!folded[g.key]} toggle={() => setFolded({ ...folded, [g.key]: !folded[g.key] })} total={shown.length} render={row} />
                 ))}
-                {!shown.length && <tr><td colSpan={16} className="muted">{rowsAll.length ? 'Nothing matches these filters.' : 'No rows yet.'}</td></tr>}
+                {!shown.length && <tr><td colSpan={13} className="muted">{rowsAll.length ? 'Nothing matches these filters.' : 'No rows yet.'}</td></tr>}
               </tbody>
             </table>
           </div>
@@ -406,7 +403,7 @@ function GroupRows({ g, folded, toggle, total, render }: { g: { key: string; row
     <>
       {g.key && (
         <tr className="pgroup-row" onClick={toggle}>
-          <td colSpan={16}>
+          <td colSpan={13}>
             <b>{g.key}</b> {g.rows.length} {g.rows.length === 1 ? 'stock' : 'stocks'} ({Math.round((g.rows.length / Math.max(1, total)) * 100)}% of shown) — {TIMING_NOTE[g.key]} <span className="muted">{folded ? '(folded)' : ''}</span>
           </td>
         </tr>

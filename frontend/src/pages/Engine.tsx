@@ -88,7 +88,7 @@ export function Engine() {
         </div>
       </header>
       {err && <p className="banner err">{err}</p>}
-      {!s && !err && <p className="muted">Loading…</p>}
+      {!s && !err && <p className="muted state-note is-loading">Loading…</p>}
       {s && t && (
         <>
           <section className="card">
@@ -146,7 +146,7 @@ export function Engine() {
           <section className="card">
             <div className="card-head"><h2>Start-of-day load</h2><Info text="Reads each followed contract from Kite once, in the background and behind anything you ask for, so the first screens of the day already find them in memory. Runs by itself after the feed connects on a trading day; strikes that move into range are added as the price moves." />
               <button className="ibtn" aria-label="Load now" title="Load now" disabled={s.preseed.running} onClick={() => void api('/engine/preseed', { method: 'POST' })}><Icon name="refresh" size={16} /></button></div>
-            {s.preseed.total === 0 ? <p className="muted">Not run yet today. It starts by itself once the feed is connected on a trading day.</p> : (
+            {s.preseed.total === 0 ? <p className="muted state-note">Not run yet today. It starts by itself once the feed is connected on a trading day.</p> : (
               <>
                 <Bar part={s.preseed.done} of={s.preseed.total} cls="ok" />
                 <p className="small-note">{s.preseed.running ? 'Reading' : 'Read'} {s.preseed.done} of {s.preseed.total} contracts{s.preseed.failed ? ` · ${s.preseed.failed} failed` : ''}{s.preseed.finishedAt ? ` · finished ${hms(s.preseed.finishedAt)}` : ''}</p>
@@ -157,7 +157,7 @@ export function Engine() {
           <section className="card">
             <div className="card-head"><h2>Accuracy check</h2><Info text="A sample of tick-built series (three per group) compared with Kite's own candles for today. Runs by itself after the NSE close; press the button to run it now." />
               <button className="ibtn" aria-label="Run the check now" title="Run now" disabled={s.check.running} onClick={() => void api('/engine/check', { method: 'POST' })}><Icon name="eye" size={16} /></button></div>
-            {s.check.running ? <p className="muted">Comparing with Kite…</p> : !s.check.rows.length ? <p className="muted">No check yet today.</p> : (
+            {s.check.running ? <p className="muted">Comparing with Kite…</p> : !s.check.rows.length ? <p className="muted state-note">No check yet today.</p> : (
               <>
                 <p className="small-note">{s.check.rows.filter((r) => r.onlyKite === 0 && r.maxPriceDiff < 1e-6).length} of {s.check.rows.length} sampled contracts match Kite on every price · {hms(s.check.at)}</p>
                 <div className="table-wrap"><table className="eng-table"><thead><tr><th>Contract</th><th className="num">Identical</th><th className="num">Missing</th><th className="num">Volume</th><th>Result</th></tr></thead>
@@ -204,13 +204,13 @@ export function Engine() {
                 );
               })}</tbody>
             </table></div>
-            {rows && !rows.rows.length && <p className="muted">Nothing matches.</p>}
+            {rows && !rows.rows.length && <p className="muted state-note">Nothing matches.</p>}
           </section>
 
           {ver && (
             <section className="card">
               <div className="card-head"><h2>Check against Kite</h2><button className="ibtn" aria-label="Close" title="Close" onClick={() => setVer(null)}><Icon name="plus" size={16} /></button></div>
-              {ver === 'busy' ? <p className="muted">Reading Kite's candles for comparison…</p> : ver.error ? <p className="banner err">{ver.error}</p> : (
+              {ver === 'busy' ? <p className="muted state-note is-loading">Reading Kite's candles for comparison…</p> : ver.error ? <p className="banner err">{ver.error}</p> : (
                 <>
                   <p><b>{ver.label}</b> · {ver.day}: {ver.verdict}</p>
                   <div className="eng-stats">
@@ -231,7 +231,7 @@ export function Engine() {
 
           <section className="card">
             <div className="card-head"><h2>What just happened</h2><Info text="Subscriptions, new days and errors, newest first." /></div>
-            {!ev.length ? <p className="muted">Nothing yet.</p> : <ul className="eng-log">{ev.slice(0, 60).map((e, i) => <li key={i}><span className="num muted">{hms(e.at)}</span> <span className={`pill ${e.kind === 'error' ? 'err' : 'muted'}`}>{e.kind}</span> {e.text}</li>)}</ul>}
+            {!ev.length ? <p className="muted state-note">Nothing yet.</p> : <ul className="eng-log">{ev.slice(0, 60).map((e, i) => <li key={i}><span className="num muted">{hms(e.at)}</span> <span className={`pill ${e.kind === 'error' ? 'err' : 'muted'}`}>{e.kind}</span> {e.text}</li>)}</ul>}
           </section>
         </>
       )}

@@ -237,7 +237,7 @@ export function Scanner({ go }: { go: (p: string) => void }) {
                 <small>{g.names.length}</small>
               </h3>
               {g.names.length === 0 ? (
-                <p className="muted">No names.</p>
+                <p className="muted state-note">No names.</p>
               ) : (
                 <div className="grid tiles">
                   {g.names.map((n) => {

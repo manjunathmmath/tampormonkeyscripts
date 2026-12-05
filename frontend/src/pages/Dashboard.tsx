@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { NextEvent } from './News';
 import { ProBoard } from './ProBoard';
-import { CommodityView, CompactView, MorningView, MyBoard } from './DashViews';
+import { MorningView } from './DashViews';
 import { Info } from '../components/Info';
 import { DivBars, OiButterfly } from '../components/Charts';
 import { api, type ConsensusResult, type LevelProbResult, type OiAnalysis, type ScoreResult } from '../api';
@@ -60,7 +60,7 @@ function Panel({ title, sub, children }: { title: string; sub?: ReactNode; child
   );
 }
 
-const Wait = ({ what }: { what: string }) => <p className="muted">Loading {what}…</p>;
+const Wait = ({ what }: { what: string }) => <p className="muted state-note is-loading">Loading {what}…</p>;
 
 function SummaryPanel({ c }: { c: Cons }) {
   const call = c.outcome;
@@ -123,7 +123,7 @@ function ProbPanel({ p }: { p: LevelProbResult }) {
   return (
     <Panel title="Level probability" sub={p.ok ? `lean ${signed(p.netDir, 2)}` : undefined}>
       {!p.ok ? (
-        <p className="muted">Not enough data yet.</p>
+        <p className="muted state-note">Not enough data yet.</p>
       ) : (
         <>
           {row('ASO', p.pASO, 'up')}
@@ -202,24 +202,29 @@ function Group({ title, first, children }: { title: string; first?: boolean; chi
   );
 }
 
-export function IndexPanels({ name, commodity = false }: { name: string; commodity?: boolean }) {
+export function IndexPanels({ name, commodity = false, lead }: { name: string; commodity?: boolean; lead?: ReactNode }) {
   const d = useIndexData(name);
   return (
     <div className="panels">
-      <h2 className="panels-title">
-        {commodity ? 'Signals' : 'Detail'} <a className="link-chart" href={`#/chart/${encodeURIComponent(name)}`}>Open in Chart View</a>
-      </h2>
+      {!commodity && (
+        <h2 className="panels-title">
+          Detail <a className="link-chart" href={`#/chart/${encodeURIComponent(name)}`}>Open in Chart View</a>
+        </h2>
+      )}
       {d.err && <p className="banner err">{d.err}</p>}
       {commodity ? (
         <>
-          <Group title="Decision" first>
-            <OutlookCard name={name} />
-            <CommodityVerdictCard name={name} />
-          </Group>
+          <div className="mcx-top">
+            <div className="mcx-col">{lead}</div>
+            <div className="mcx-col"><OutlookCard name={name} /></div>
+            <div className="mcx-col">
+              <CommodityVerdictCard name={name} />
+              {d.lp && <ProbPanel p={d.lp} />}
+            </div>
+          </div>
           <Group title="Levels">
             <SupportResistanceCard name={name} />
             <CommodityLevelsCard name={name} />
-            {d.lp && <ProbPanel p={d.lp} />}
             {d.oi && <OptionsPanel o={d.oi} />}
           </Group>
           <Group title="Signals and flow">
@@ -293,7 +298,7 @@ function Fold({ id, title, children, dflt = true }: { id: string; title: string;
 }
 
 const TAB_KEY = 'groot.dash.tab';
-const TABS = [['now', 'Now'], ['compact', 'Compact'], ['morning', 'Morning'], ['mcx', 'Commodities'], ['mine', 'My board'], ['details', 'Details']] as const;
+const TABS = [['now', 'Now'], ['morning', 'Morning'], ['details', 'Details']] as const;
 type Tab = (typeof TABS)[number][0];
 const readTab = (): Tab => {
   try {
@@ -318,16 +323,16 @@ export function Dashboard() {
   return (
     <div className="dash">
       <header className="page-head">
-        <h1>Dashboard</h1>
+        <div>
+          <h1>Dashboard</h1>
+          <p className="sub">Prices, calls and levels, and what is behind the move.</p>
+        </div>
         <div className="seg" role="tablist" aria-label="Dashboard view">
           {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
         </div>
       </header>
       {tab === 'now' && <ProBoard />}
-      {tab === 'compact' && <CompactView />}
       {tab === 'morning' && <MorningView />}
-      {tab === 'mcx' && <CommodityView />}
-      {tab === 'mine' && <MyBoard />}
       {tab === 'details' && <DashboardDetails />}
     </div>
   );

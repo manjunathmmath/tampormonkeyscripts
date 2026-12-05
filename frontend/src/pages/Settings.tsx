@@ -197,7 +197,7 @@ export function Settings() {
         </p>
       )}
       {msg && <p className="banner ok" role="status">{msg}</p>}
-      {!groups && !err && <p className="muted">Loading the settings…</p>}
+      {!groups && !err && <p className="muted state-note is-loading">Loading the settings…</p>}
       {groups && !needle && (
         <nav className="set-nav" aria-label="Setting groups">
           {groups.map((g) => (
@@ -208,7 +208,7 @@ export function Settings() {
           ))}
         </nav>
       )}
-      {needle && shown.length === 0 && <p className="muted">No setting matches "{find}".</p>}
+      {needle && shown.length === 0 && <p className="muted state-note">No setting matches "{find}".</p>}
       {shown.map((g) => (
         <section key={g.id} id={`sg-${g.id}`} className="card settings-group" aria-label={g.title}>
           <button className="card-head set-head" onClick={() => setOpened((o) => ({ ...o, [g.id]: !(o[g.id] || badge(g) > 0 || !narrow) }))} aria-expanded={!narrow || !!needle || !!opened[g.id] || badge(g) > 0}>
@@ -231,7 +231,7 @@ export function Settings() {
             </ul>
           )}
           {g.note && <p className="small-note">{g.note}</p>}
-          {g.fields.length === 0 && <p className="muted">Nothing to set here: no commodity futures were found in the instrument list.</p>}
+          {g.fields.length === 0 && <p className="muted state-note">Nothing to set here: no commodity futures were found in the instrument list.</p>}
           <div className="settings-fields">
             {g.fields.map((f) => (
               <div key={f.key} className={`field ${errors[f.key] ? 'bad' : ''}`}>

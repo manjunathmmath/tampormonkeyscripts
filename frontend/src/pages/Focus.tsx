@@ -24,7 +24,7 @@ export function FocusBody({ name }: { name: string }) {
   return (
     <>
       {err && <p className="banner err" role="alert">{err}</p>}
-      {!data && !err && <p className="muted">Reading the gates for {sel}…</p>}
+      {!data && !err && <p className="muted state-note is-loading">Reading the gates for {sel}…</p>}
       {data && (
         <>
           <section className={`focus-hero ${data.v.tone}`} aria-label="Verdict">

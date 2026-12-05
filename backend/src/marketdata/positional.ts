@@ -1,3 +1,4 @@
+import type { KeyValueStore } from '../store/fileStore.js';
 import type { Candle } from '../kite/client.js';
 import type { InstrumentBook, Instrument } from '../instruments/book.js';
 import { foStockSymbols } from '../instruments/universe.js';
@@ -19,6 +20,8 @@ export interface PositionalDeps {
   dashboardNames?: () => string[];
   /** every constituent of NIFTY 50 / NIFTY BANK */
   indexNames?: (ix: 'NIFTY 50' | 'NIFTY BANK') => string[];
+  /** keeps the last scan across restarts */
+  store?: KeyValueStore;
 }
 
 export interface PositionalRow extends Setup {
@@ -46,12 +49,25 @@ export interface PositionalState {
 const shift = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
+const SAVED = 'positional-scan';
+
 /** The swing screener over daily candles: the primary read, same-day overlay, plan, timing and duration estimates per name, scanned in the background. */
 export class PositionalService {
   private state: PositionalState | null = null;
   private job: Promise<void> | null = null;
   private stop = false;
-  constructor(private readonly d: PositionalDeps) {}
+  constructor(private readonly d: PositionalDeps) {
+    const saved = d.store?.get<PositionalState>(SAVED);
+    // a scan cut off by a restart keeps what it had read
+    if (saved?.rows) this.state = { ...saved, running: false, current: null };
+  }
+  private keep(): void {
+    try {
+      if (this.state) this.d.store?.set(SAVED, this.state);
+    } catch {
+      // a failed write only costs the copy on disk
+    }
+  }
 
   /** daily candles up to the day; with a snapshot time the last candle is rebuilt from the 5-minute candles up to that time (a day candle cannot be cut at a time of day) */
   private async daily(token: number, days: number, day: string, asOf: string | undefined, oi = false): Promise<Candle[]> {
@@ -191,10 +207,10 @@ export class PositionalService {
     return this.state;
   }
 
-  /** Starts a background scan (replaces rows of the same day, keeps the others); returns at once. */
+  /** Starts a background scan and returns at once. Names scanned now replace their old rows; the other rows of the same day and time stay, so a small scan never wipes a full one. */
   start(req: { day: string; asOf?: string; names: string[]; fresh?: boolean }): PositionalState {
     if (this.job && this.state) return this.state;
-    const prev = this.state && this.state.day === req.day && (this.state.asOf ?? '') === (req.asOf ?? '') && !req.fresh ? this.state.rows : [];
+    const prev = this.state && this.state.day === req.day && (this.state.asOf ?? '') === (req.asOf ?? '') ? this.state.rows : [];
     const st: PositionalState = { day: req.day, asOf: req.asOf ?? null, running: true, total: req.names.length, done: 0, current: null, error: null, rows: prev.filter((r) => !req.names.includes(r.name)), market: { buy: 0, sell: 0, watch: 0, scanned: 0, net: 0, label: 'TOO FEW SIGNALS', niftyStats: null } };
     this.state = st;
     this.stop = false;
@@ -228,12 +244,14 @@ export class PositionalService {
           }
           st.done++;
           st.market = this.summarise(st.rows, niftyStats);
+          if (st.done % 20 === 0) this.keep();
         }
       };
       await Promise.all(Array.from({ length: 3 }, work));
       st.running = false;
       st.current = null;
       st.market = this.summarise(st.rows, niftyStats);
+      this.keep();
     })().finally(() => {
       this.job = null;
     });

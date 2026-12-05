@@ -223,6 +223,7 @@ export function PlanBoard() {
         <span className="muted num">{done} of {names.length} read{busy ? ` · now ${label(busy)}` : ''}</span>
       </header>
       <div className="plb-bar">
+        <a className="link-btn" href="#/radar">Distance to entry (Radar) →</a>
         <div className="seg" role="group" aria-label="Side">
           {(['all', 'long', 'short'] as const).map((s) => <button key={s} className={side === s ? 'on' : ''} onClick={() => setSide(s)}>{s === 'all' ? 'All' : s === 'long' ? 'Long' : 'Short'}</button>)}
         </div>
@@ -240,7 +241,7 @@ export function PlanBoard() {
       <h3 className="pb-h">Commodities</h3>
       {mcxCards.length ? grid(mcxCards) : <p className="muted">None match the filters.</p>}
       <h3 className="pb-h">Breakout stocks</h3>
-      {!screen ? <p className="muted">Screening the stocks…</p> : screen.scanning ? <p className="muted">The 9:15 scan is running: {screen.scanned} of {screen.total} stocks.</p> : stockCards.length ? grid(stockCards) : <p className="muted">{picks.length ? 'None match the filters.' : 'No breakout stock passes the quick screen.'}</p>}
+      {!screen ? <p className="muted state-note is-loading">Screening the stocks…</p> : screen.scanning ? <p className="muted">The 9:15 scan is running: {screen.scanned} of {screen.total} stocks.</p> : stockCards.length ? grid(stockCards) : <p className="muted">{picks.length ? 'None match the filters.' : 'No breakout stock passes the quick screen.'}</p>}
       <p className="small-note">Twenty ideas are not twenty trades. Take only what passes your checks and fits your loss limit.</p>
     </div>
   );

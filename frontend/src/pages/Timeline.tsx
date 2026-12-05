@@ -90,8 +90,8 @@ export function Timeline({ name, go }: { name: string | null; go: (p: string) =>
       <div className="tl-filters">
         {GROUPS.map(([k, l]) => <button key={k} className={`chip${off.includes(k) ? '' : ' on'}`} aria-pressed={!off.includes(k)} onClick={() => setOff(off.includes(k) ? off.filter((x) => x !== k) : [...off, k])}>{l}</button>)}
       </div>
-      {!shown && !err && <p className="muted">Reading…</p>}
-      {shown?.state === 'ready' && !events.length && <p className="muted">Nothing to show with these filters.</p>}
+      {!shown && !err && <p className="muted state-note is-loading">Reading…</p>}
+      {shown?.state === 'ready' && !events.length && <p className="muted state-note">Nothing to show with these filters.</p>}
       <ol className="tl-list">
         {events.map((e, i) => (
           <li key={`${e.t}${e.title}${i}`} className={`${e.tone} g-${e.group}`}>

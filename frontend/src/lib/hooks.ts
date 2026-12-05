@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useLayoutEffect } from 'react';
 
 /** Runs `fn` now and then every `ms` while the tab is visible and `enabled`. */
 export function usePoll(fn: () => void | Promise<void>, ms: number, enabled = true): void {
@@ -36,9 +36,9 @@ export function useTheme(): [ThemeChoice, (t: ThemeChoice) => void, 'dark' | 'li
   const read = (): ThemeChoice => {
     try {
       const v = localStorage.getItem(KEY);
-      return v === 'dark' || v === 'light' ? v : 'system';
+      return v === 'dark' || v === 'light' || v === 'system' ? v : 'light';
     } catch {
-      return 'system';
+      return 'light';
     }
   };
   const [choice, setChoice] = useState<ThemeChoice>(read);
@@ -51,7 +51,8 @@ export function useTheme(): [ThemeChoice, (t: ThemeChoice) => void, 'dark' | 'li
     return () => mq.removeEventListener('change', f);
   }, [mq]);
   const effective: 'dark' | 'light' = choice === 'system' ? (sysDark ? 'dark' : 'light') : choice;
-  useEffect(() => {
+  // before the screens' own effects, so a chart reads the right colours when it is built
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = effective;
     document.documentElement.style.colorScheme = effective;
     const m = document.querySelector('meta[name="theme-color"]');
@@ -60,8 +61,7 @@ export function useTheme(): [ThemeChoice, (t: ThemeChoice) => void, 'dark' | 'li
   const set = useCallback((t: ThemeChoice) => {
     setChoice(t);
     try {
-      if (t === 'system') localStorage.removeItem(KEY);
-      else localStorage.setItem(KEY, t);
+      localStorage.setItem(KEY, t);
     } catch {
       /* storage blocked */
     }

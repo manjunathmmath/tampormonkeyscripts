@@ -68,14 +68,14 @@ export function Expiries() {
         </div>
       </header>
       {err && <p className="banner err">{err}</p>}
-      {!v && !err && <p className="muted">Loading…</p>}
+      {!v && !err && <p className="muted state-note is-loading">Loading…</p>}
       {v && (
         <>
           <section className="card">
             <p className="small-note">Instrument list of <b>{v.listDay ?? '—'}</b> · today <b>{v.today}</b> · NSE shows <b>{v.nseDay}</b> · MCX shows <b>{v.mcxDay}</b>.{' '}
               {v.listDay && v.listDay < v.today ? 'The list is older than today, so contracts that expired since are still shown.' : 'Contracts that have expired are no longer listed.'}</p>
             <div className="learn-bar"><input type="search" placeholder="Look up any name, e.g. RELIANCE, HDFCBANK, GOLDM" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Look up a name" /></div>
-            {find.trim() && (v.one ? <Table rows={[v.one]} today={v.today} /> : <p className="muted">No futures or options are listed for "{find}".</p>)}
+            {find.trim() && (v.one ? <Table rows={[v.one]} today={v.today} /> : <p className="muted state-note">No futures or options are listed for "{find}".</p>)}
           </section>
           <section className="card">
             <div className="card-head"><h2>Indices</h2><Info text="Weekly and monthly expiries are listed together. The highlighted chip is the one in use." /></div>
@@ -94,7 +94,7 @@ export function Expiries() {
           </section>
           <section className="card">
             <div className="card-head"><h2>Commodities (MCX)</h2></div>
-            {v.mcx.length ? <Table rows={v.mcx} today={v.today} /> : <p className="muted">No commodity contracts are listed.</p>}
+            {v.mcx.length ? <Table rows={v.mcx} today={v.today} /> : <p className="muted state-note">No commodity contracts are listed.</p>}
           </section>
           <p className="small-note muted">Chips show the date and the days left; a red chip expires today or tomorrow. Hover a chip for the contract count and symbol. To use a different expiry, pick it in Settings.</p>
         </>

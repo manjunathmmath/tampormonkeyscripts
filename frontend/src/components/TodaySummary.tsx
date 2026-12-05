@@ -10,7 +10,7 @@ interface View { name: string; day: string; state: 'building' | 'ready' | 'error
 const px = (n: number): string => (Math.abs(n) < 1000 ? n.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : nfi(Math.round(n)));
 
 /** The top of the side panel: the call, whether to enter at this price, and how today's plans have turned out. */
-export function TodaySummary({ name }: { name: string }) {
+export function TodaySummary({ name, withAnswer = true }: { name: string; withAnswer?: boolean }) {
   const day = dayFor(name);
   const cons = useLive<ConsensusResult>(`/consensus?${q(name)}`, 120000).data;
   const answer = useAnswer(name);
@@ -41,7 +41,7 @@ export function TodaySummary({ name }: { name: string }) {
   return (
     <section className="today-sum" aria-label="Summary">
       <p><b className={`call ${/LONG/.test(call) ? 'up' : /SHORT/.test(call) ? 'dn' : 'flat'}`}>{call || '…'}</b>{cons && <span className="muted"> {cons.agree} of {cons.voting} groups agree</span>}</p>
-      <p className={answer ? `ts-answer ${answer.tone}` : 'ts-answer'}><b>Entry now:</b> {answer ? `${answer.title}. ${answer.text}` : 'no plan to judge'}</p>
+      {withAnswer && <p className={answer ? `ts-answer ${answer.tone}` : 'ts-answer'}><b>Entry now:</b> {answer ? `${answer.title}. ${answer.text}` : 'no plan to judge'}</p>}
       <p>
         <b>Today:</b>{' '}
         {plans ? <button type="button" className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{countPlans(plans)} {plans.length ? (open ? '▾' : '▸') : ''}</button>

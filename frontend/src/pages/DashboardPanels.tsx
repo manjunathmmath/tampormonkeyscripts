@@ -61,7 +61,7 @@ export function Card({ title, sub, children, at, changedAt }: { title: string; s
   );
 }
 
-export const Loading = ({ what, err }: { what: string; err: string | null }) => (err ? <p className="muted">{what}: {err}</p> : <p className="muted">Loading {what}…</p>);
+export const Loading = ({ what, err }: { what: string; err: string | null }) => (err ? <p className="muted">{what}: {err}</p> : <p className="muted state-note is-loading">Loading {what}…</p>);
 const callTone = (c: string): string => (c.includes('LONG') || c.includes('BUY') ? 'up' : c.includes('SHORT') || c.includes('SELL') ? 'dn' : 'flat');
 
 interface Verdict { call: string; headline: string; action: string; conf: string | null; why: string[]; warn: string[]; marketSignal: string }
@@ -221,9 +221,9 @@ export function OutlookCard({ name }: { name: string }) {
           <a className="ibtn" title="Open in Chart View" aria-label="Open in Chart View" href={`#/chart/${encodeURIComponent(name)}`}><Icon name="chart" size={18} /></a>
         </>
       ) : o.range ? (
-        <p className="muted">No clear direction. Range: support {o.range.sup ? nfi(o.range.sup.price) : '—'} to resistance {o.range.res ? nfi(o.range.res.price) : '—'}.</p>
+        <p className="muted state-note">No clear direction. Range: support {o.range.sup ? nfi(o.range.sup.price) : '—'} to resistance {o.range.res ? nfi(o.range.res.price) : '—'}.</p>
       ) : (
-        <p className="muted">No plan.</p>
+        <p className="muted state-note">No plan.</p>
       )}
     </Card>
   );
@@ -308,7 +308,7 @@ export function SignalsCard({ name }: { name: string }) {
               {s.timing.checks.map((c) => <span key={c.label} title={c.why} className={c.s > 0 ? 'up' : c.s < 0 ? 'dn' : 'flat'}>{c.s > 0 ? '✓' : c.s < 0 ? '✗' : '–'} {c.label}</span>)}
             </div>
           )}
-          {!s.agreement && !s.timing && <p className="muted">Not enough signals loaded yet.</p>}
+          {!s.agreement && !s.timing && <p className="muted state-note">Not enough signals loaded yet.</p>}
         </>
       )}
     </Card>
@@ -537,7 +537,7 @@ export function SqueezeCard({ name }: { name: string }) {
               {s.signal.acc ? ` This remark was right ${s.signal.acc.winRate}% of ${s.signal.acc.samples} times today.` : ''}
             </p>
           ) : (
-            <p className="muted">No active signal.</p>
+            <p className="muted state-note">No active signal.</p>
           )}
           {s.watch && (
             <p className="small-note">

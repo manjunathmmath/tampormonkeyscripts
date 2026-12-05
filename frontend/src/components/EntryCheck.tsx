@@ -18,8 +18,8 @@ export function EntryCheck({ name, day, input }: { name: string; day: string; in
   const verdict = entryVerdict({ ...input, guard });
   // the side panel shows this same answer
   useEffect(() => {
-    setAnswer(name, verdict);
-  }, [name, verdict.title, verdict.text]); // eslint-disable-line react-hooks/exhaustive-deps
+    setAnswer(name, { ...verdict, checks });
+  }, [name, verdict.title, verdict.text, checks.filter((c) => c.ok).length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setAnswer(name, null), [name]);
   const r = readiness(checks);
   // the price is sent in steps of a tenth of the planned risk, so the history is not asked again on every tick
@@ -43,7 +43,7 @@ export function EntryCheck({ name, day, input }: { name: string; day: string; in
         {n ? <span className="num">T1 first <b>{n.win}%</b> of past cases · needs <b>{n.need}%</b></span> : <span className="muted">{input.t1 == null ? 'no target to count' : o ? (o.why ?? (enough ? 'no past figure at this price' : `not enough history (${o.days} days)`)) : err ? 'history not read' : 'counting…'}</span>}
         <span className="ec-more">{open ? '▾' : '▸'}</span>
       </button>
-      <p className={`ec-verdict ${verdict.tone}`}><b>{verdict.title}.</b> {verdict.text}{n && n.net < 0 && verdict.tone === 'up' ? ' But distances like these lost money on average in the past.' : ''}</p>
+      <p className={`ec-verdict ${verdict.tone}`} title={`${verdict.title}. ${verdict.text}`}><b>{verdict.title}.</b> {verdict.text}{n && n.net < 0 && verdict.tone === 'up' ? ' But distances like these lost money on average in the past.' : ''}</p>
       {open && (
         <div className="ec-body">
           <ul className="ec-checks">{checks.map((c) => <li key={c.label}><b className={c.ok ? 'up' : 'dn'}>{c.ok ? '✓' : '✗'}</b> <b>{c.label}.</b> {c.text}</li>)}</ul>

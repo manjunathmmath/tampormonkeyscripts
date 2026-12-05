@@ -4,6 +4,7 @@ import { Info } from '../components/Info';
 import { IconButton } from '../components/IconButton';
 import { FutBar, type FutData } from '../components/FutBar';
 import { EntryCheck } from '../components/EntryCheck';
+import { shortAnswer, useAnswer } from '../lib/entryStore';
 import { futWords, readingAt, runs, scoreWord } from '../lib/strips';
 import { FutFlow } from '../components/FutFlow';
 import { OiMoviePanel, InsightModal, MarkerNote, type InsightTab, type Marker } from '../components/Insights';
@@ -119,8 +120,9 @@ interface ExtraLine {
   dashed?: boolean;
 }
 
-export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layersIn, onName, active = false, onActive, showOi = true, short = false }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean; embedded?: boolean; layersIn?: Layers; onName?: (n: string) => void; active?: boolean; onActive?: () => void; showOi?: boolean; short?: boolean }) {
+export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layersIn, onName, active = false, onActive, showOi = true, short = false, onDetails }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean; embedded?: boolean; layersIn?: Layers; onName?: (n: string) => void; active?: boolean; onActive?: () => void; showOi?: boolean; short?: boolean; onDetails?: () => void }) {
   const [oi, setOi] = useState<OiAnalysis | null>(null);
+  const answer = useAnswer(name ?? 'NIFTY 50');
   const oiSig = useRef({ h: '', changedAt: 0 });
   const [oiStamp, setOiStamp] = useState<{ at: number; changedAt: number } | null>(null);
   const [cons, setCons] = useState<ConsLite | null>(null);
@@ -780,6 +782,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
           {cons && <span className={`num score-chip ${tone(cons.score.score.total)}`}>score {signed(cons.score.score.total, 2)}</span>}
           {cons?.deadZoneBand && !cons.deadZoneBand.broken && !/dead zone/i.test(cons.outcome) && <span className="chip-dz">dead zone</span>}
           {!plan && <span className="chip-noplan" title="A plan needs the option chain and a clear direction. It appears here and on the chart when ready.">no plan yet</span>}
+          {onDetails && answer && <button type="button" className={`entry-chip ${answer.tone}`} onClick={onDetails} title={`${answer.title}. ${answer.text}`}>{shortAnswer(answer)}</button>}
         </div>
         <IconButton icon="eye" label="Insights: position size, option ticket, OI movie, days like today, what changed" onClick={() => setInsight('size')} />
         <div className="quote-block">
@@ -813,6 +816,8 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         {dailyChip}
       </div>
       )}
+
+      {embedded && !(plan && px != null) && <div className="ec ec-none">No plan to check</div>}
 
       {plan && px != null && (
         <EntryCheck
@@ -941,7 +946,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       {(!embedded || showOi) && (
         <section className={`card cv-oibars${oiShut ? ' shut' : ''}`} aria-label="Open interest and futures panel">
           <div className="card-head"><button type="button" className="fold-btn" onClick={foldOi} aria-expanded={!oiShut} title={oiShut ? 'Show the strike panel' : 'Fold the strike panel'} aria-label={oiShut ? 'Show the strike panel' : 'Fold the strike panel'}>{oiShut ? '▸' : '▾'}</button><h2>{embedded && oiView === 'fut' ? 'Futures' : 'OI / OBV by strike'}</h2><Info k="OI / OBV by strike" /><div className="seg oi-view" role="group" aria-label="Strike panel view"><button type="button" className={oiView === 'bars' ? 'on' : ''} aria-pressed={oiView === 'bars'} onClick={() => pickOiView('bars')}>Bars</button><button type="button" className={oiView === 'movie' ? 'on' : ''} aria-pressed={oiView === 'movie'} onClick={() => pickOiView('movie')}>OI movie</button>{embedded && <button type="button" className={oiView === 'fut' ? 'on' : ''} aria-pressed={oiView === 'fut'} onClick={() => pickOiView('fut')}>Futures</button>}</div><span className="muted">{oi ? `${sym} · ${oi.expiry}` : ''}</span><Stamp at={oiStamp?.at} changedAt={oiStamp?.changedAt} /></div>
-          {oiShut ? null : embedded && oiView === 'fut' ? <FutFlow key={sym} name={sym} compact /> : oiView === 'movie' ? <OiMoviePanel key={sym} name={sym} compact /> : oi ? <OiObvBars rows={oi.rows} half={embedded ? 74 : 120} /> : oiErr ? <p className="warn-note small-note" role="status">The option chain of {sym} could not be read: {oiErr} <button className="btn" onClick={() => setAgain((n) => n + 1)}>Try again</button></p> : <p className="muted">Reading the option chain…</p>}
+          {oiShut ? null : embedded && oiView === 'fut' ? <FutFlow key={sym} name={sym} compact /> : oiView === 'movie' ? <OiMoviePanel key={sym} name={sym} compact /> : oi ? <OiObvBars rows={oi.rows} half={embedded ? 74 : 120} /> : oiErr ? <p className="warn-note small-note" role="status">The option chain of {sym} could not be read: {oiErr} <button className="btn" onClick={() => setAgain((n) => n + 1)}>Try again</button></p> : <p className="muted state-note is-loading">Reading the option chain…</p>}
         </section>
       )}
 

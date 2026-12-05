@@ -66,7 +66,7 @@ export function Positions() {
         </div>
       </header>
       {err && <p className="banner err">{err}</p>}
-      {!d && !err && <p className="muted">Reading your positions from Kite…</p>}
+      {!d && !err && <p className="muted state-note is-loading">Reading your positions from Kite…</p>}
       {d && (
         <>
           <section className="card pos-sum">
@@ -77,7 +77,7 @@ export function Positions() {
             </div>
           </section>
           <h3 className="pgroup-title">Open</h3>
-          {d.open.length ? <div className="pos-grid">{d.open.map((r) => <Card key={r.exchange + r.symbol + r.product} r={r} />)}</div> : <p className="muted">No open positions.</p>}
+          {d.open.length ? <div className="pos-grid">{d.open.map((r) => <Card key={r.exchange + r.symbol + r.product} r={r} />)}</div> : <p className="muted state-note">No open positions.</p>}
           {d.closed.length > 0 && (
             <>
               <h3 className="pgroup-title">Closed today</h3>

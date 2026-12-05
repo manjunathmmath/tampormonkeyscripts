@@ -64,3 +64,19 @@ describe('PositionalService', () => {
     expect(svc.get()!.done).toBe(1);
   });
 });
+
+describe('positional scan is kept', () => {
+  const mem = () => { const m = new Map<string, unknown>(); return { get: <T,>(k: string) => m.get(k) as T | undefined, set: (k: string, v: unknown) => void m.set(k, v), delete: (k: string) => void m.delete(k) }; };
+  const deps = (store: ReturnType<typeof mem>) => ({ book: () => undefined, tokens: () => ({}), history: { candles: async () => [] }, store });
+
+  it('comes back after a restart, and a smaller scan keeps the other names', async () => {
+    const store = mem();
+    store.set('positional-scan', { day: '2026-11-20', asOf: null, running: true, total: 2, done: 1, current: 'X', error: null, rows: [{ name: 'NESTLEIND', verdict: 'WATCH' }], market: {} });
+    const svc = new PositionalService(deps(store));
+    expect(svc.get()).toMatchObject({ running: false, rows: [{ name: 'NESTLEIND' }] });
+    svc.start({ day: '2026-11-20', names: ['HDFCBANK'], fresh: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(svc.get()!.rows.map((r) => r.name)).toContain('NESTLEIND');
+    expect(new PositionalService(deps(store)).get()!.rows).toHaveLength(1);
+  });
+});

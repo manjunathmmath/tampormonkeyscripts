@@ -6,6 +6,7 @@ import { nf, nfi, signed, tone } from '../lib/format';
 import { Loading } from './DashboardPanels';
 import { IconButton } from '../components/IconButton';
 import { TrackBell, useTracked } from '../components/TrackBell';
+import { PriceAlerts } from '../components/PriceAlerts';
 
 interface Item { token: number; label: string; sub?: string }
 interface Group { id: string; name: string; items: Item[]; live?: boolean }
@@ -235,6 +236,7 @@ export function Watchlist({ go }: { go: (p: string) => void }) {
           <p className="small-note">Tap a row for Chart, Detail, Strikes and Remove. The list is saved on the server, so it is the same on your phone. Only the group on screen is subscribed to the ticker (up to 200 instruments).</p>
         </section>
       )}
+      <PriceAlerts />
       <TrackingCard />
       {err && <p className="small-note warn-note">{err}</p>}
     </div>
@@ -258,7 +260,7 @@ function TrackingCard() {
     <section className="card">
       <div className="card-head"><h2>Tracking</h2><Info k="Tracking" /><span className="muted">{names.length} stocks</span></div>
       <p className="small-note">Tap the bell on a stock (tap its row, then Track). While NSE is open you get an alert when its price comes within 0.6% of an OI support or resistance wall, and again when it is at it. The walls are option positioning, not a forecast.</p>
-      {!names.length ? <p className="muted">No stocks tracked yet.</p> : !items ? <p className="muted">Reading the walls…</p> : (
+      {!names.length ? <p className="muted state-note">No stocks tracked yet.</p> : !items ? <p className="muted state-note is-loading">Reading the walls…</p> : (
         <ul className="trk-list">
           {items.map((t) => (
             <li key={t.name} className="trk">

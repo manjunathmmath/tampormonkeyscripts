@@ -48,6 +48,8 @@ import { Watchdog } from './marketdata/watchdog.js';
 import { DigestService, buildClose, buildMcxClose, buildMcxOpen, buildMorning, buildOpen, planOutcome, type DigestData, type IdxRow, type MarketRow, type McxRow, type PlanRow } from './marketdata/digest.js';
 import { GapLog, analyseGaps } from './marketdata/gapLog.js';
 import { PositionsService } from './marketdata/positions.js';
+import { JournalService } from './marketdata/journal.js';
+import { PriceAlertService } from './marketdata/priceAlerts.js';
 import { McxCalcService } from './marketdata/mcxCalc.js';
 import { SessionService } from './marketdata/session.js';
 import { LivePulse } from './marketdata/livePulse.js';
@@ -483,6 +485,28 @@ async function main(): Promise<void> {
       await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text }) });
     },
   });
+  // ── your own price levels, checked against the live feed ──
+  const priceAlerts = new PriceAlertService({
+    store,
+    names: () => Object.keys(tokensAll()),
+    ltp: (name) => {
+      const tok = tokensAll()[name];
+      // a quiet feed (no tick at all for a minute) must not be read as the current price
+      if (!tok || !ticker.lastTickAt || Date.now() - ticker.lastTickAt > 60_000) return null;
+      const t = live.lastTick(tok);
+      return t && t.ltp > 0 ? t.ltp : null;
+    },
+    open: (name, now) => inWindow(name in mcxTokens(), now),
+    follow: (names) => feed.watch(names.flatMap((n) => (tokensAll()[n] ? [{ token: tokensAll()[n]!, hasOi: false }] : []))),
+    raise: (a) => void alertSvc.push({ ...a, kind: 'PRICE' }),
+  });
+  setInterval(() => {
+    try {
+      priceAlerts.tick();
+    } catch (e) {
+      log.warn({ err: { message: (e as Error).message } }, 'price alert check failed');
+    }
+  }, 5_000).unref();
   const newsSvc = new NewsService({
     store,
     push: (a) => { alertSvc.push(a); },
@@ -643,6 +667,13 @@ async function main(): Promise<void> {
   const INDICES = ['NIFTY 50', 'NIFTY BANK', 'SENSEX'];
   // ── Positions: your open positions and how each sits against the Probable trade of its underlying (read only) ──
   const APP_NAME: Record<string, string> = { NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK', SENSEX: 'SENSEX', FINNIFTY: 'NIFTY FIN SERVICE', MIDCPNIFTY: 'NIFTY MID SELECT', BANKEX: 'BANKEX' };
+  // ── Journal: your own record of trades and the daily guard (reads Kite positions, writes only to this app's own file) ──
+  const journal = new JournalService({
+    store,
+    positions: () => kite.positions(),
+    limits: () => ({ maxDailyLoss: settings.num('max_daily_loss') ?? 0, maxTrades: settings.num('max_trades_per_day') ?? 0 }),
+    charges: () => settings.num('charges_per_trade') ?? 0,
+  });
   const positionsSvc = new PositionsService({
     positions: () => kite.positions(),
     resolve: (exchange, symbol) => {
@@ -727,6 +758,7 @@ async function main(): Promise<void> {
     headlines: () => newsSvc.headlines(),
   });
   const positionalSvc = new PositionalService({
+      store,
       book: () => book,
       indexNames: (ix) => (ix === 'NIFTY 50' ? indexWeights.get()?.nifty50 : indexWeights.get()?.bank) ?? [],
       tokens: () => universe,
@@ -845,6 +877,8 @@ async function main(): Promise<void> {
       return { at: Date.now(), lastTickAt: tickerRef.lastTickAt || null, total: Object.keys(universe).length, rows, weights: { 'NIFTY 50': w?.full?.['NIFTY 50'] ?? {}, 'NIFTY BANK': w?.full?.['NIFTY BANK'] ?? {} } };
     },
     positionsSvc,
+    journal,
+    priceAlerts,
     gapStats: () => ({ days: gapLog.days(), ...analyseGaps(gapLog.read(), {}) }),
     expiryPref: expiryPrefOf,
     fearGreed: new FearGreedService({ market, indiaVix: indiaVixReader(history, () => universe), history, tokens: () => universe }),

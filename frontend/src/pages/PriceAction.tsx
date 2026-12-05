@@ -94,7 +94,7 @@ export function PriceActionGrid() {
             </a>
           );
         })}
-        {tiles.length === 0 && !err && <p className="muted">Loading the charts…</p>}
+        {tiles.length === 0 && !err && <p className="muted state-note is-loading">Loading the charts…</p>}
       </div>
     </Card>
   );

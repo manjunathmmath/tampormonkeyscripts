@@ -24,12 +24,19 @@ export interface OiStrikeView {
   ceLabel: string;
   peLabel: string;
   score: number;
+  /** last premium of the call / put, and its change vs the previous day's close in percent */
+  ltpCE: number | null;
+  ltpPE: number | null;
+  pctCE: number | null;
+  pctPE: number | null;
 }
 
 export interface OiAnalysis {
   name: string;
   day: string;
   expiry: string;
+  /** what the OI figures are counted in */
+  unit: 'lakh' | 'thousands';
   /** latest spot price and its change vs the previous close (2 decimals), as the userscript's generateTrend gives them */
   ltp: number;
   prevClose: number | null;
@@ -114,13 +121,22 @@ export class OiService {
       }
       const lo = (a: { obv: string }[]): number | null => (a.length ? parseFloat(a[a.length - 1]!.obv) : null);
       const li = (a: { iv: number | null }[] | undefined): number | null => (a && a.length ? a[a.length - 1]!.iv : null);
-      return { strike: String(r.STRIKE), atm: Boolean(r.ATM_STRIKE), oiCE: r.OI_CE, oiPE: r.OI_PE, chgCE: r.CHG_OI_CE, chgPE: r.CHG_OI_PE, obvCE: lo(r.CE_OBV), obvPE: lo(r.PE_OBV), ivCE: li(r.CE_IV), ivPE: li(r.PE_IV), ceLabel, peLabel, score: sc };
+      const premium = (now: Candle[] | undefined, prev: Candle[] | undefined): [number | null, number | null] => {
+        const p = last(now ?? [])?.[4] ?? null;
+        const c = last(prev ?? [])?.[4] ?? null;
+        return [p, p != null && c ? parseFloat((((p - c) / c) * 100).toFixed(1)) : null];
+      };
+      const raw = res.chain.tableData.find((t) => t.STRIKE === String(r.STRIKE));
+      const [ltpCE, pctCE] = premium(raw?.currDataCE, raw?.prevDataCE);
+      const [ltpPE, pctPE] = premium(raw?.currDataPE, raw?.prevDataPE);
+      return { ltpCE, ltpPE, pctCE, pctPE, strike: String(r.STRIKE), atm: Boolean(r.ATM_STRIKE), oiCE: r.OI_CE, oiPE: r.OI_PE, chgCE: r.CHG_OI_CE, chgPE: r.CHG_OI_PE, obvCE: lo(r.CE_OBV), obvPE: lo(r.PE_OBV), ivCE: li(r.CE_IV), ivPE: li(r.PE_IV), ceLabel, peLabel, score: sc };
     });
 
     return {
       name: res.name,
       day: res.day,
       expiry: res.expiry,
+      unit: res.unit ?? 'lakh',
       ltp,
       prevClose,
       changePct,

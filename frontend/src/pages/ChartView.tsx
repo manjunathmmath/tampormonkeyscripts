@@ -1,5 +1,6 @@
 import { IndexSync } from '../components/IndexSync';
 import { TodaySummary } from '../components/TodaySummary';
+import { EntryTab, FutTab, OiTab } from '../components/DetailTabs';
 import { Icon } from '../components/Icon';
 import { SizeCard } from '../components/Insights';
 import { Info } from '../components/Info';
@@ -198,20 +199,27 @@ function SetMenu({ shown, onPick }: { shown: string[]; onPick: (names: string[])
   );
 }
 
-const TABS = ['Gates', 'Trade', 'Levels', 'Agreement', 'Positional'] as const;
+const TABS = ['Entry', 'OI', 'Futures', 'Gates', 'Trade', 'Levels', 'Agreement', 'Positional'] as const;
+type Tab = (typeof TABS)[number];
 
-function Inspector({ name }: { name: string }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]>(() => rd('groot.cv.itab', 'Gates') as (typeof TABS)[number]);
-  const pick = (t: (typeof TABS)[number]): void => {
+function Inspector({ name, onClose }: { name: string; onClose?: () => void }) {
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = rd('groot.cv.itab', 'Entry') as Tab;
+    return TABS.includes(t) ? t : 'Entry';
+  });
+  const pick = (t: Tab): void => {
     setTab(t);
     wr('groot.cv.itab', t);
   };
   return (
     <aside className="cv-insp" aria-label="Inspector">
-      <h3>{name}</h3>
-      <TodaySummary key={name} name={name} />
-      <a className="link-btn" href={`#/timeline/${encodeURIComponent(name)}`}>Timeline of the day →</a>
+      <h3 className="cv-insp-h">{name}{onClose && <button type="button" className="btn" onClick={onClose} aria-label="Close the details">✕</button>}</h3>
+      <TodaySummary key={name} name={name} withAnswer={tab !== 'Entry'} />
+      <p className="cv-insp-links"><a className="link-btn" href={`#/timeline/${encodeURIComponent(name)}`}>Timeline of the day →</a> <a className="link-btn" href="#/focus">Trade Focus →</a></p>
       <div className="chips" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={`chip sm ${tab === t ? 'on' : ''}`} onClick={() => pick(t)}>{t}</button>)}</div>
+      {tab === 'Entry' && <EntryTab name={name} />}
+      {tab === 'OI' && <OiTab key={name} name={name} />}
+      {tab === 'Futures' && <FutTab key={name} name={name} />}
       {tab === 'Gates' && <FocusBody name={name} />}
       {tab === 'Trade' && <>{['NIFTY 50', 'NIFTY BANK', 'SENSEX'].includes(name) && <IndexSync compact />}<OutlookCard name={name} /><SizeCard name={name} /></>}
       {tab === 'Levels' && <SupportResistanceCard name={name} />}
@@ -221,13 +229,13 @@ function Inspector({ name }: { name: string }) {
   );
 }
 
-function PositionalTab({ name }: { name: string }) {
-  const { data: p, err } = useLive<{ rows?: { name: string; verdict: string; convictionPct: number | null; entry: number | null; stop: number | null; target: number | null; riskReward: number | null; since: { label: string; days: number } | null; primary: { label: string } | null }[] }>('/positional', 120000);
+export function PositionalTab({ name }: { name: string }) {
+  const { data: p, err } = useLive<{ day?: string; rows?: { name: string; verdict: string; convictionPct: number | null; entry: number | null; stop: number | null; target: number | null; riskReward: number | null; since: { label: string; days: number } | null; primary: { label: string } | null }[] }>('/positional', 120000);
   const r = p?.rows?.find((x) => x.name === name);
   return (
     <Card title="Positional (swing, daily candles)">
       {!p ? <Loading what="the positional read" err={err} /> : !r ? (
-        <p className="muted">{name} has not been scanned. Run the Positional screener on the <a href="#/dashboard">Dashboard</a> (it scans the two indices and the heaviest stocks, or every F&O stock).</p>
+        <p className="muted">{name} is not in the last scan{p.day ? ` (${p.day})` : ''}. Run a scan on the <a href="#/positional">Positional</a> page.</p>
       ) : (
         <ul className="srlist">
           <li><b>Verdict</b><span>{r.verdict}{r.convictionPct != null ? ` · ${r.convictionPct}%` : ''}</span></li>
@@ -263,13 +271,16 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
   const [boardDocked, setBoardDocked] = useState<boolean>(() => rd(BOARD_KEY, window.innerWidth >= 1500));
   const [inspDocked, setInspDocked] = useState<boolean>(() => rd(INSP_KEY, false));
   const [drawer, setDrawer] = useState<'board' | 'insp' | null>(null);
-  const board = wide ? boardDocked : drawer === 'board';
-  const insp = wide ? inspDocked : drawer === 'insp';
-  const toggleBoard = (): void => { if (wide) { setBoardDocked(!boardDocked); wr(BOARD_KEY, !boardDocked); } else setDrawer(drawer === 'board' ? null : 'board'); };
-  const toggleInsp = (): void => { if (wide) { setInspDocked(!inspDocked); wr(INSP_KEY, !inspDocked); } else setDrawer(drawer === 'insp' ? null : 'insp'); };
+  // the chart-first layout is the default: rows around the chart move into the details panel, and both side panels float over the charts
+  const [classic, setClassic] = useState<boolean>(() => rd('groot.cv.classic', false));
+  const docked = wide && classic;
+  const board = docked ? boardDocked : drawer === 'board';
+  const insp = docked ? inspDocked : drawer === 'insp';
+  const toggleBoard = (): void => { if (docked) { setBoardDocked(!boardDocked); wr(BOARD_KEY, !boardDocked); } else setDrawer(drawer === 'board' ? null : 'board'); };
+  const toggleInsp = (): void => { if (docked) { setInspDocked(!inspDocked); wr(INSP_KEY, !inspDocked); } else setDrawer(drawer === 'insp' ? null : 'insp'); };
   // the OI / OBV bars under each chart: on where there is room, off on smaller screens until asked for (the choice is remembered)
   const [oiPref, setOiPref] = useState<boolean | null>(() => rd<boolean | null>('groot.cv.oi', null));
-  const showOi = oiPref ?? wide;
+  const showOi = classic && (oiPref ?? wide);
   // full screen: only the toolbar and the charts, for the most room on a tablet
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -360,7 +371,7 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
   // never squeeze a chart below about 440px: fewer columns instead (the charts then stack and the page scrolls)
   const cols = gridW ? Math.max(1, Math.min(wanted, Math.floor((gridW + 10) / 450))) : wanted;
   return (
-    <div className={`chartview ${wide ? 'wide' : 'compact'}${short ? ' short' : ''}${full ? ' full' : ''}`} ref={root}>
+    <div className={`chartview ${wide ? 'wide' : 'compact'}${short ? ' short' : ''}${full ? ' full' : ''}${classic ? '' : ' simple'}`} ref={root}>
       <div className="cv-bar">
         <div className="seg" role="group" aria-label="Charts">
           <span className="seg-l">Charts</span>
@@ -380,21 +391,22 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
           )}
         </div>
         <IconButton icon="board" label="9:15 board" on={board} onClick={toggleBoard} />
-        <IconButton icon="panel" label="Inspector (gates, trade, levels)" on={insp} onClick={toggleInsp} />
-        <IconButton icon="options" label="OI / OBV bars under each chart" on={showOi} onClick={() => { setOiPref(!showOi); wr('groot.cv.oi', !showOi); }} />
+        <IconButton icon="panel" label="Details of the selected chart (entry, OI, futures, gates, trade, levels)" on={insp} onClick={toggleInsp} />
+        {classic && <IconButton icon="options" label="OI / OBV bars under each chart" on={showOi} onClick={() => { setOiPref(!showOi); wr('groot.cv.oi', !showOi); }} />}
+        <button type="button" className={`btn${classic ? ' on' : ''}`} aria-pressed={classic} title="The old layout, with every row and panel around the charts" onClick={() => { setClassic(!classic); wr('groot.cv.classic', !classic); setDrawer(null); }}>Classic</button>
         <IconButton icon="expand" label={full ? 'Leave full screen (Esc)' : 'Full screen charts'} on={full} onClick={() => setFull(!full)} />
         <IconButton icon="refresh" label="Refresh all charts" onClick={() => void refresh()} />
         <span className="cv-about"><Info k="chart view" />{marks[cur] && <small title="Trade Focus of the selected chart">{cur}: {marks[cur]!.call}{marks[cur]!.conf ? ` (${marks[cur]!.conf})` : ''}</small>}</span>
       </div>
       <div className="cv-body">
-        {!wide && drawer && <div className="cv-backdrop" onClick={() => setDrawer(null)} aria-hidden="true" />}
-        {board && <Board onPick={(n) => { setName(act, n); if (!wide) setDrawer(null); }} current={cur} marks={marks} setMarks={setMarks} narrow={narrow} />}
+        {!wide && drawer && classic && <div className="cv-backdrop" onClick={() => setDrawer(null)} aria-hidden="true" />}
+        {board && <Board onPick={(n) => { setName(act, n); if (!docked) setDrawer(null); }} current={cur} marks={marks} setMarks={setMarks} narrow={narrow} />}
         <div className={`cv-grid${layout === 3 && cols === 2 ? ' odd' : ''}`} ref={gridRef} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ['--cvh' as string]: `max(${narrow ? 300 : 280}px, calc((100dvh - ${narrow ? 300 : 260}px) / ${Math.ceil(layout / cols)}))` }}>
           {panes.slice(0, layout).map((n, i) => (
-            <ChartPage key={i} name={n} day={day} go={go} dark={dark} embedded short={short} showOi={showOi} layersIn={layers} onName={(x) => setName(i, x)} active={layout > 1 && act === i} onActive={() => setAct(i)} />
+            <ChartPage key={i} name={n} day={day} go={go} dark={dark} embedded short={short} showOi={showOi} layersIn={layers} onName={(x) => setName(i, x)} active={layout > 1 && act === i} onActive={() => setAct(i)} onDetails={classic ? undefined : () => { setAct(i); wr('groot.cv.itab', 'Entry'); if (!insp) toggleInsp(); }} />
           ))}
         </div>
-        {insp && <Inspector name={cur} />}
+        {insp && <Inspector name={cur} onClose={docked ? undefined : () => setDrawer(null)} />}
       </div>
     </div>
   );

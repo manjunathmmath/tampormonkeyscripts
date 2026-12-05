@@ -117,7 +117,7 @@ export function TopTradesCard() {
       {!p ? (
         <Loading what="the stocks" err={err} />
       ) : p.top.length === 0 ? (
-        <p className="muted">No stock lines up with the index futures right now.</p>
+        <p className="muted state-note">No stock lines up with the index futures right now.</p>
       ) : (
         <ul className="tt-list">
           {p.top.map((t) => (

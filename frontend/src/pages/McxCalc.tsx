@@ -43,7 +43,7 @@ function WhatIf({ rows }: { rows: Row[] }) {
   return (
     <section className="card">
       <div className="card-head"><h2>What if</h2><Info text="Leave the boxes empty to see the estimate at the live global price and rupee. Type a COMEX / NYMEX price (for example gold in $ per ounce, such as 3,650) and optionally USDINR to see the MCX price it implies, using the premium MCX is carrying." /></div>
-      {!rows.length ? <p className="muted">No commodities yet.</p> : (
+      {!rows.length ? <p className="muted state-note">No commodities yet.</p> : (
         <div className="mc-whatif">
           <select value={r?.name ?? ''} onChange={(e) => setName(e.target.value)} aria-label="Commodity">{rows.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}</select>
           <label>{r?.global.label} ({r?.global.usdUnit})<input inputMode="decimal" value={usd} placeholder={r?.usd.now ? String(r.usd.now) : ''} onChange={(e) => setUsd(e.target.value)} /></label>
@@ -79,8 +79,8 @@ function GapLog() {
         {[0.15, 0.3, 0.5].map((x) => <button key={x} className={`chip${th === x ? ' on' : ''}`} onClick={() => setTh(x)}>gap ≥ {x}%</button>)}
         {[15, 30].map((x) => <button key={x} className={`chip${h === x ? ' on' : ''}`} onClick={() => setH(x)}>next {x} min</button>)}
       </div>
-      {!g ? <p className="muted">Loading…</p> : !g.days.length ? (
-        <p className="muted">Nothing recorded yet. The log starts when MCX is open and the server is running; it needs several days to say anything.</p>
+      {!g ? <p className="muted state-note is-loading">Loading…</p> : !g.days.length ? (
+        <p className="muted state-note">Nothing recorded yet. The log starts when MCX is open and the server is running; it needs several days to say anything.</p>
       ) : (
         <>
           <p className="small-note muted">{g.days.length} day{g.days.length === 1 ? '' : 's'} recorded ({g.days[0]} to {g.days[g.days.length - 1]}) · {g.used} readings used{g.stale ? `, ${g.stale} left out for an old global quote` : ''}.</p>
@@ -128,7 +128,7 @@ export function McxCalc() {
       </header>
       {err && <p className="banner err">{err}</p>}
       {d?.errors.length ? <p className="small-note warn-note">{d.errors.join('; ')}. The numbers below use what could be read.</p> : null}
-      {!d && !err && <p className="muted">Reading the global prices…</p>}
+      {!d && !err && <p className="muted state-note is-loading">Reading the global prices…</p>}
       {d && (
         <>
           <div className="mc-grid">

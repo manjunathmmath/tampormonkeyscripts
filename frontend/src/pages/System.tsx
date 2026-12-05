@@ -253,7 +253,7 @@ export function System({ go }: { go: (p: string) => void }) {
           </div>
         </div>
         {acts.length === 0 ? (
-          <p className="muted">Nothing to show yet.</p>
+          <p className="muted state-note">Nothing to show yet.</p>
         ) : (
           <ul className="acts">
             {acts.map((e, i) => (

@@ -263,6 +263,8 @@ export interface AppDeps {
   digest?: DigestService;
   mcxCalc?: McxCalcService;
   positionsSvc?: { load(): Promise<unknown> };
+  journal?: import('../marketdata/journal.js').JournalService;
+  priceAlerts?: import('../marketdata/priceAlerts.js').PriceAlertService;
   heatmap?: () => unknown;
   gapStats?: () => unknown;
   /** the expiry chosen in Settings for an underlying (blank = nearest) */
@@ -306,7 +308,7 @@ export interface AppDeps {
 
 const PUBLIC = new Set(['/health/ping', '/auth/kite/start', '/auth/kite/callback']);
 /** Paths that belong to the API. Everything else is the frontend (static files and client-side routes), which is public: it holds no data. */
-const API_PREFIXES = ['/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/heatmap', '/insight', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
+const API_PREFIXES = ['/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/journal', '/pricealerts', '/heatmap', '/insight', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
 const isApiPath = (p: string): boolean => API_PREFIXES.some((x) => p === x || p.startsWith(x + '/'));
 
 /** Builds the HTTP API. Read-only: there is no route that places or changes an order. */
@@ -1211,6 +1213,47 @@ export function buildApp(d: AppDeps): FastifyInstance {
     if (!d.gapStats) return reply.code(503).send({ error: 'gaplog_not_available' });
     return d.gapStats();
   });
+  app.get('/pricealerts', async (_req, reply) => {
+    if (!d.priceAlerts) return reply.code(503).send({ error: 'price_alerts_not_available' });
+    return d.priceAlerts.view();
+  });
+  app.post('/pricealerts', async (req, reply) => {
+    if (!d.priceAlerts) return reply.code(503).send({ error: 'price_alerts_not_available' });
+    try {
+      return { alert: d.priceAlerts.add((req.body ?? {}) as Record<string, unknown>) };
+    } catch (e) {
+      return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+  app.delete('/pricealerts', async (req, reply) => {
+    if (!d.priceAlerts) return reply.code(503).send({ error: 'price_alerts_not_available' });
+    if (!d.priceAlerts.remove((req.query as { id?: string }).id ?? '')) return reply.code(404).send({ error: 'no such alert' });
+    return { ok: true };
+  });
+
+  app.get('/journal', async (_req, reply) => {
+    if (!d.journal) return reply.code(503).send({ error: 'journal_not_available' });
+    return d.journal.view();
+  });
+  app.post('/journal', async (req, reply) => {
+    if (!d.journal) return reply.code(503).send({ error: 'journal_not_available' });
+    try {
+      return { trade: d.journal.save((req.body ?? {}) as Record<string, unknown>) };
+    } catch (e) {
+      return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+  app.delete('/journal', async (req, reply) => {
+    if (!d.journal) return reply.code(503).send({ error: 'journal_not_available' });
+    const id = (req.query as { id?: string }).id ?? '';
+    if (!d.journal.remove(id)) return reply.code(404).send({ error: 'no such trade' });
+    return { ok: true };
+  });
+  app.post('/journal/import', async (_req, reply) => {
+    if (!d.journal) return reply.code(503).send({ error: 'journal_not_available' });
+    return d.journal.importToday();
+  });
+
   app.get('/positions', async (_req, reply) => {
     if (!d.positionsSvc) return reply.code(503).send({ error: 'positions_not_available' });
     return d.positionsSvc.load();

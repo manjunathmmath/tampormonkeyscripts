@@ -24,7 +24,7 @@ function SideBox({ s, label, level }: { s: Side; label: string; level: number })
   return (
     <div className="ld-side">
       <div className="ld-head"><b>{label}</b><span className="muted num">at {nf(level)}</span></div>
-      {d ? <div className={`ld-act ${actTone(d.action)}`}>{clean(d.title)}</div> : <p className="muted">No decision yet.</p>}
+      {d ? <div className={`ld-act ${actTone(d.action)}`}>{clean(d.title)}</div> : <p className="muted state-note">No decision yet.</p>}
       {s.tally && (
         <div className="ld-tally" title="Level Confirmation checks that agree">
           <div className="prob-bar"><i className={pct >= 75 ? 'up' : pct >= 50 ? 'flat' : 'dn'} style={{ width: `${pct}%` }} /></div>

@@ -34,6 +34,7 @@ function CommodityStrip({ name }: { name: string }) {
         {(c.ltp < c.strikeMap.vixDDLower || c.ltp > c.strikeMap.vixDDUpper) && <span className="pill warn">Price is {c.ltp < c.strikeMap.vixDDLower ? 'below' : 'above'} the expected day range</span>}
         <span className="pill">{c.symbol} · expires {c.expiry}</span>
         <a className="pill" href={`#/focus`}>Trade Focus →</a>
+        <a className="pill" href={`#/chart/${encodeURIComponent(name)}`}>Chart View →</a>
       </div>
       <div className="crange" role="img" aria-label="Price within the expected day range">
         <div className="crange-track" />
@@ -79,7 +80,7 @@ export function Commodities() {
   const order = ['GOLDM', 'SILVERM', 'CRUDEOILM'];
   const list = [...order.filter((n) => names.includes(n)), ...names.filter((n) => !order.includes(n))];
   return (
-    <div className="page">
+    <div className="page mcx">
       <header className="page-head">
         <div>
           <h1>Commodities</h1>
@@ -95,8 +96,7 @@ export function Commodities() {
         ))}
       </div>
       {list.length > 0 && <CommodityStrip key={`s${sel}`} name={list.includes(sel) ? sel : list[0]!} />}
-      {list.length > 0 && <section className="cmd-focus" aria-label="Focus gates"><FocusBody key={`f${sel}`} name={list.includes(sel) ? sel : list[0]!} /></section>}
-      {list.length > 0 && <IndexPanels key={sel} name={list.includes(sel) ? sel : list[0]!} commodity />}
+      {list.length > 0 && <IndexPanels key={sel} name={list.includes(sel) ? sel : list[0]!} commodity lead={<section className="cmd-focus" aria-label="Focus gates"><FocusBody key={`f${sel}`} name={list.includes(sel) ? sel : list[0]!} /></section>} />}
     </div>
   );
 }

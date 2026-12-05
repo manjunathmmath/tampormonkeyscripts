@@ -106,7 +106,7 @@ function Headlines() {
       </div>
       {err && <p className="banner err">{err}</p>}
       {d && Object.keys(d.errors).length > 0 && <p className="small-note warn-note">Could not read: {Object.entries(d.errors).map(([k, v]) => `${k} (${v})`).join(', ')}.</p>}
-      {!d && !err && <p className="muted">Loading the feeds…</p>}
+      {!d && !err && <p className="muted state-note is-loading">Loading the feeds…</p>}
       <ul className="news-list">
         {shown.map((h) => {
           const isOpen = open === h.id;
@@ -132,7 +132,7 @@ function Headlines() {
           );
         })}
       </ul>
-      {d && !shown.length && <p className="muted">No headlines match.</p>}
+      {d && !shown.length && <p className="muted state-note">No headlines match.</p>}
       {d && (
         <details className="news-set">
           <summary>Alerts and highlight words</summary>
@@ -195,8 +195,8 @@ function Events({ onChanged }: { onChanged: () => void }) {
       )}
       {err && <p className="banner err">{err}</p>}
       {d?.error && <p className="small-note warn-note">The calendar feed could not be read ({d.error}); showing the saved copy. It only covers the current week and has no Indian releases, so add those with Add event.</p>}
-      {!d && !err && <p className="muted">Loading…</p>}
-      {d && !items.length && <p className="muted">No events in the next three weeks with this filter.</p>}
+      {!d && !err && <p className="muted state-note is-loading">Loading…</p>}
+      {d && !items.length && <p className="muted state-note">No events in the next three weeks with this filter.</p>}
       {days.map(([day, list]) => (
         <section key={day} className="pgroup">
           <h3 className="pgroup-title">{new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })}</h3>

@@ -45,7 +45,7 @@ function Reader({ item, saved, onSave, onBack }: { item: Item; saved: boolean; o
       </div>
       <h2>{item.title}</h2>
       <p className="muted small-note">{item.sourceName} · {ago(item.ts)}{a && a !== 'err' && a.html ? ` · ${mins(a.html)} min read` : ''}</p>
-      {a === null ? <p className="muted">Loading…</p> : a === 'err' ? <p className="muted">Could not load the text. Use the arrow to open the original.</p> : a.html ? (
+      {a === null ? <p className="muted state-note is-loading">Loading…</p> : a === 'err' ? <p className="muted">Could not load the text. Use the arrow to open the original.</p> : a.html ? (
         <div className="learn-body" dangerouslySetInnerHTML={{ __html: a.html }} />
       ) : (
         <>
@@ -157,7 +157,7 @@ export function Learn() {
           </div>
           {err && <p className="banner err">{err}</p>}
           {failed.length > 0 && <p className="small-note warn-note">Could not read: {failed.map(([k, v]) => `${data?.sources.find((s) => s.id === k)?.name ?? k} (${v})`).join(', ')}.</p>}
-          {!data && !err && <p className="muted">Loading the feeds… the first read takes a few seconds.</p>}
+          {!data && !err && <p className="muted state-note is-loading">Loading the feeds… the first read takes a few seconds.</p>}
           {data && !items.length && <p className="muted">{topic === 'Saved' ? 'Nothing saved yet. Open an article and use the pin.' : 'No articles match.'}</p>}
           <ul className="learn-list">
             {items.map((i) => (

@@ -7,7 +7,7 @@ interface Alert {
   id: number;
   at: number;
   name: string;
-  kind: 'SHORT_COVERING' | 'LONG_UNWINDING' | 'ENTRY_ZONE' | 'LEVEL_NEAR' | 'LEVEL_AT' | 'NEWS' | 'EVENT' | 'SYSTEM';
+  kind: 'SHORT_COVERING' | 'LONG_UNWINDING' | 'ENTRY_ZONE' | 'LEVEL_NEAR' | 'LEVEL_AT' | 'PRICE' | 'NEWS' | 'EVENT' | 'SYSTEM';
   title: string;
   text: string;
   clearedAt: number | null;
@@ -98,7 +98,7 @@ export function AlertBanner() {
                   <button type="button" className="chip" onClick={() => { setShown([]); setOpen(false); }}>Dismiss all</button>
                 </div>
                 {[...shown].reverse().map((a) => (
-                  <div key={a.id} className={`alert-card ${a.kind === 'SHORT_COVERING' || a.kind === 'SYSTEM' ? 'sc' : a.kind === 'ENTRY_ZONE' || a.kind === 'LEVEL_NEAR' ? 'ez' : a.kind === 'LEVEL_AT' ? 'lv' : a.kind === 'NEWS' || a.kind === 'EVENT' ? 'ez' : 'lu'}`}>
+                  <div key={a.id} className={`alert-card ${a.kind === 'SHORT_COVERING' || a.kind === 'SYSTEM' ? 'sc' : a.kind === 'ENTRY_ZONE' || a.kind === 'LEVEL_NEAR' ? 'ez' : a.kind === 'LEVEL_AT' ? 'lv' : a.kind === 'NEWS' || a.kind === 'EVENT' || a.kind === 'PRICE' ? 'ez' : 'lu'}`}>
                     <div>
                       <b>{a.title}</b>
                       <p>{a.text}</p>

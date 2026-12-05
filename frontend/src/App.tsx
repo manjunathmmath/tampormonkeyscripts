@@ -27,10 +27,12 @@ import { Expiries } from './pages/Expiries';
 import { McxCalc } from './pages/McxCalc';
 import { Heatmap } from './pages/Heatmap';
 import { Positions } from './pages/Positions';
+import { Journal } from './pages/Journal';
 import { News } from './pages/News';
 import { Radar } from './pages/Radar';
 import { PlanBoard } from './pages/PlanBoard';
 import { Timeline } from './pages/Timeline';
+import { Desk } from './pages/Desk';
 import { Sentiment } from './pages/Sentiment';
 import { Buildup } from './pages/Buildup';
 import { TradeShorts } from './pages/TradeShorts';
@@ -75,41 +77,39 @@ function Login({ onDone, error }: { onDone: () => void; error: string | null }) 
 }
 
 /** `main` items stay in the phone's bottom bar; the others live in the More sheet (all of them show in the side rail on wide screens) */
-const KNOWN = ['dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'radar', 'buildup', 'planboard', 'timeline', 'sentiment'];
+const KNOWN = ['desk', 'dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'journal', 'radar', 'buildup', 'planboard', 'timeline', 'sentiment'];
 const NAV = [
-  // the screens used all day, on top
-  { page: 'chart', label: 'Chart View', short: 'Charts', icon: 'chart', main: true, group: 'Favourites' },
-  { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'markets', main: true, group: 'Favourites' },
-  { page: 'radar', label: 'Setup radar', short: 'Radar', icon: 'focus', main: false, group: 'Favourites' },
-  // across both markets: what you trade from, in the order you reach for it
+  // what you trade from, in the order you reach for it
+  { page: 'desk', label: 'Terminal', short: 'Terminal', icon: 'panel', main: true, group: 'Trade' },
+  { page: 'chart', label: 'Chart View', short: 'Charts', icon: 'chart', main: true, group: 'Trade' },
+  { page: 'planboard', label: 'Plan board', short: 'Plans', icon: 'cards', main: true, group: 'Trade' },
   { page: 'dashboard', label: 'Dashboard', icon: 'dashboard', main: true, group: 'Trade' },
-  { page: 'focus', label: 'Trade Focus', short: 'Focus', icon: 'focus', main: true, group: 'Trade' },
-  { page: 'planboard', label: 'Plan board', short: 'Plans', icon: 'cards', main: false, group: 'Trade' },
-  { page: 'timeline', label: 'Timeline', short: 'Timeline', icon: 'clock', main: false, group: 'Trade' },
-  { page: 'sentiment', label: 'Sentiment', short: 'Mood', icon: 'markets', main: false, group: 'Trade' },
-  { page: 'positions', label: 'Positions', short: 'Positions', icon: 'table', main: false, group: 'Trade' },
-  { page: 'news', label: 'News & events', short: 'News', icon: 'bell', main: false, group: 'Trade' },
-  // the equity and index market
-  { page: 'heatmap', label: 'Heatmap', icon: 'markets', main: false, group: 'NSE' },
-  { page: 'buildup', label: 'Futures build-up', short: 'Build-up', icon: 'chart', main: false, group: 'NSE' },
-  { page: 'positional', label: 'Positional', icon: 'table', main: false, group: 'NSE' },
-  { page: 'scanner', label: '9:15 Scanner', icon: 'scanner', main: false, group: 'NSE' },
-  { page: 'boards', label: 'Boards', icon: 'table', main: false, group: 'NSE' },
-  { page: 'oiobv', label: 'OI / OBV', icon: 'options', main: false, group: 'NSE' },
-  { page: 'strikes', label: 'Trade', icon: 'options', main: false, group: 'NSE' },
-  { page: 'shorts', label: 'Trade Shorts', short: 'Shorts', icon: 'cards', main: false, group: 'NSE' },
-  // commodities
-  { page: 'commodities', label: 'Commodities', short: 'MCX', icon: 'commodity', main: false, group: 'MCX' },
-  { page: 'mcxcalc', label: 'MCX calculator', short: 'MCX calc', icon: 'commodity', main: false, group: 'MCX' },
-  // reading and help
-  { page: 'learn', label: 'Learn & ideas', short: 'Learn', icon: 'book', main: false, group: 'Learning' },
-  { page: 'help', label: 'Help', icon: 'info', main: false, group: 'Learning' },
+  { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'star', main: false, group: 'Trade' },
+  { page: 'journal', label: 'Journal', short: 'Journal', icon: 'journal', main: false, group: 'Trade' },
+  { page: 'positions', label: 'Positions', short: 'Positions', icon: 'wallet', main: false, group: 'Trade' },
+  { page: 'strikes', label: 'Trade', icon: 'options', main: false, group: 'Trade' },
+  // looking around
+  { page: 'sentiment', label: 'Sentiment', short: 'Mood', icon: 'gauge', main: false, group: 'Market' },
+  { page: 'news', label: 'News & events', short: 'News', icon: 'bell', main: false, group: 'Market' },
+  { page: 'heatmap', label: 'Heatmap', icon: 'grid', main: false, group: 'Market' },
+  { page: 'scanner', label: '9:15 Scanner', icon: 'scanner', main: false, group: 'Market' },
+  { page: 'positional', label: 'Positional', icon: 'trend', main: false, group: 'Market' },
+  { page: 'buildup', label: 'Futures build-up', short: 'Build-up', icon: 'chart', main: false, group: 'Market' },
+  { page: 'boards', label: 'Boards', icon: 'layers', main: false, group: 'Market' },
+  { page: 'oiobv', label: 'OI / OBV', icon: 'options', main: false, group: 'Market' },
+  { page: 'commodities', label: 'Commodities', short: 'MCX', icon: 'commodity', main: false, group: 'Market' },
+  { page: 'shorts', label: 'Trade Shorts', short: 'Shorts', icon: 'cards', main: false, group: 'Market' },
+  // after the trade, and learning
+  { page: 'timeline', label: 'Timeline', short: 'Timeline', icon: 'clock', main: false, group: 'Review' },
+  { page: 'mcxcalc', label: 'MCX calculator', short: 'MCX calc', icon: 'calc', main: false, group: 'Review' },
+  { page: 'learn', label: 'Learn & ideas', short: 'Learn', icon: 'book', main: false, group: 'Review' },
+  { page: 'help', label: 'Help', icon: 'info', main: false, group: 'Review' },
   // set up and look after
   { page: 'settings', label: 'Settings', icon: 'sliders', main: false, group: 'Setup' },
-  { page: 'data', label: 'Data', icon: 'table', main: false, group: 'Setup' },
-  { page: 'expiries', label: 'Expiries', icon: 'clock', main: false, group: 'Setup' },
+  { page: 'data', label: 'Data', icon: 'database', main: false, group: 'Setup' },
+  { page: 'expiries', label: 'Expiries', icon: 'calendar', main: false, group: 'Setup' },
   { page: 'system', label: 'System', icon: 'system', main: false, group: 'Setup' },
-  { page: 'engine', label: 'Data engine', short: 'Engine', icon: 'panel', main: false, group: 'Setup' },
+  { page: 'engine', label: 'Data engine', short: 'Engine', icon: 'activity', main: false, group: 'Setup' },
 ] as const;
 const groupStart = (i: number): boolean => i > 0 && NAV[i]!.group !== NAV[i - 1]!.group;
 
@@ -117,8 +117,8 @@ export function App() {
   const [authed, setAuthed] = useState(Boolean(getSecret()));
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
-  const [theme, setTheme, effective] = useTheme();
   const { page, arg, go } = useRoute();
+  const [theme, setTheme, effective] = useTheme();
   // the checklist now lives inside Trade Focus
   useEffect(() => {
     if (page === 'checklist') go('focus');
@@ -316,8 +316,10 @@ export function App() {
           {page === 'mcxcalc' && <McxCalc />}
           {page === 'heatmap' && <Heatmap />}
           {page === 'positions' && <Positions />}
+          {page === 'journal' && <Journal />}
           {page === 'radar' && <Radar go={go} />}
           {page === 'planboard' && <PlanBoard />}
+          {page === 'desk' && <Desk name={arg ? decodeURIComponent(arg) : null} go={go} dark={effective === 'dark'} />}
           {page === 'sentiment' && <Sentiment name={arg ? decodeURIComponent(arg) : null} go={go} />}
           {page === 'timeline' && <Timeline name={arg ? decodeURIComponent(arg) : null} go={go} />}
           {page === 'buildup' && <Buildup go={go} />}

@@ -7,37 +7,64 @@ import { Card, Loading, OutlookGroup, PredictCard, q, useLive } from './Dashboar
 import { useOverview, type Ov } from './Overview';
 import { IndexSync } from '../components/IndexSync';
 import { ScoreDetailCard, usePanel, type Panel } from './TradePanel';
-import { ALL_MCX, COMMODITIES, INDICES, Instrument, MarketLine, Movers, Row, WatchOut, label, useBoard, type Line } from './NowBoard';
+import { Sparkline } from '../components/Sparkline';
+import { whatChanges } from '../lib/now';
+import { ALL_MCX, COMMODITIES, INDICES, MarketLine, Movers, WatchOut, label, useBoard, useRead, type Line } from './NowBoard';
 
 const toneOf = (s: string): string => (/WAIT|SIDEWAYS|NO TRADE/.test(s) ? 'flat' : /BUY|LONG/.test(s) ? 'up' : /SELL|SHORT/.test(s) ? 'dn' : 'flat');
 const words = (r: string): string => r.replace('SHOT_', 'SHORT_').replace(/_/g, ' ').toLowerCase();
 
-/** The extra reads under an index card: where the 9:15 candle closed, the futures, whether the morning view still holds, and the day's range. */
-function Extra({ name, line }: { name: string; line?: Line }) {
-  const c = useLive<ConsensusResult>(`/consensus?${q(name)}`).data;
-  const lx = useLive<{ status: string; reason?: string }>(`/livecontext?name=${encodeURIComponent(name)}&day=${dayFor(name)}${asOfQuery()}`, 120000).data;
-  const lp = useLive<LevelProbResult>(`/levelprob?${q(name)}`, 120000).data;
+/** One headline number: price, today's move, the call, the day's line and where price sits in the day's range. */
+function Tile({ name, line }: { name: string; line?: Line }) {
+  const { price, chg, call, t } = useRead(name, line);
   const lo = line?.closes.length ? Math.min(...line.closes) : null;
   const hi = line?.closes.length ? Math.max(...line.closes) : null;
-  const pos = lo != null && hi != null && line?.ltp != null && hi > lo ? ((line.ltp - lo) / (hi - lo)) * 100 : null;
+  const pos = lo != null && hi != null && price != null && hi > lo ? Math.max(0, Math.min(100, ((price - lo) / (hi - lo)) * 100)) : null;
+  return (
+    <a className={`kpi ${t}`} href={`#/chart/${encodeURIComponent(name)}`} title="Open in Chart View">
+      <span className="kpi-top"><b>{label(name)}</b><span className={`call ${t}`}>{call || '…'}</span></span>
+      <span className="kpi-val num">{price != null ? nf(price) : '—'}</span>
+      <span className={`kpi-chg num ${chg == null ? '' : tone(chg)}`}>{chg != null ? `${signed(chg)}%` : 'no change read'}</span>
+      <Sparkline values={line?.closes ?? []} base={line?.prev ?? undefined} tone={chg == null || chg >= 0 ? 'up' : 'dn'} height={34} />
+      {pos != null && <span className="kpi-range num" title="Where price sits between the day's lowest and highest close"><i><b style={{ left: `${pos}%` }} /></i><small>{nf(lo!)}</small><small>{nf(hi!)}</small></span>}
+    </a>
+  );
+}
+
+/** One row of the signals table: the same call and levels Chart View shows. */
+function SignalRow({ name, line }: { name: string; line?: Line }) {
+  const { c, call, t, plan, near, why, f } = useRead(name, line);
+  const lp = useLive<LevelProbResult>(`/levelprob?${q(name)}`, 120000).data;
+  const lx = useLive<{ status: string; reason?: string }>(`/livecontext?name=${encodeURIComponent(name)}&day=${dayFor(name)}${asOfQuery()}`, 120000).data;
   const status = lx && !lx.reason ? lx.status : null;
   const remark = c?.score.futures?.remark;
+  const changes = c ? whatChanges({ call, band: c.deadZoneBand, res: near.res, sup: near.sup, stop: plan?.stop ?? null }, f) : '';
+  const reasons = why ? [why.up && `Up: ${why.up}`, why.dn && `Down: ${why.dn}`].filter(Boolean).join('. ') : '';
   return (
-    <div className="pb-extra">
-      <div className="pb-tags">
-        {c?.score.zone && <span className="pill" title="Where the 9:15 candle closed">9:15 {c.score.zone}</span>}
-        {remark && <span className="pill" title="What the futures price and open interest read as">Futures: {words(remark)}</span>}
-        {status === 'STALE' && <span className="pill bad" title="The direction read this morning no longer fits what price is doing now">Price turned against the morning view</span>}
-        {status === 'WEAKENING' && <span className="pill warn">Morning view weakening</span>}
-        {status === 'VALID' && <span className="pill ok">Morning view holds</span>}
+    <tr title={[reasons, changes && `Changes if ${changes}`].filter(Boolean).join('\n')}>
+      <th scope="row"><a href={`#/chart/${encodeURIComponent(name)}`}>{label(name)}</a>{c?.score.zone && <small>9:15 {c.score.zone}</small>}</th>
+      <td><span className={`call ${t}`}>{call || '…'}</span>{c && <small>{c.agree} of {c.voting} agree</small>}</td>
+      <td className="num">{plan ? <><small>{plan.long ? 'buy near' : 'sell near'}</small>{f(plan.entryPx)}</> : '—'}</td>
+      <td className="num dn">{plan ? f(plan.stop) : '—'}</td>
+      <td className="num up">{plan?.t1 ? f(plan.t1.price) : '—'}</td>
+      <td className="num wide">{near.sup != null ? f(near.sup) : '—'}</td>
+      <td className="num wide">{near.res != null ? f(near.res) : '—'}</td>
+      <td className="wide">{remark ? words(remark) : '—'}{status === 'STALE' ? <small className="dn">price against the morning view</small> : status === 'WEAKENING' ? <small className="warn-note">morning view weakening</small> : null}</td>
+      <td className="num wide">{lp?.ok ? <><span className="up">{lp.pASO ?? '—'}%</span> / <span className="dn">{lp.pBSO ?? '—'}%</span></> : '—'}</td>
+    </tr>
+  );
+}
+
+function Signals({ names, lines }: { names: string[]; lines: Record<string, Line> }) {
+  return (
+    <Card title="Signals and levels" sub="point at a row for the reasons and what would change it">
+      <div className="rp-scroll">
+        <table className="sig-table">
+          <thead><tr><th>Name</th><th>Call</th><th>Entry</th><th>Stop</th><th>Target</th><th className="wide">Support</th><th className="wide">Resistance</th><th className="wide">Futures</th><th className="wide" title="Live-signal likelihood of reaching the level today, not a fitted probability">Chance ASO / BSO</th></tr></thead>
+          <tbody>{names.map((n) => <SignalRow key={n} name={n} line={lines[n]} />)}</tbody>
+        </table>
       </div>
-      {lp?.ok && <p className="small-note num" title="A live-signal likelihood, not a fitted probability">Chance today: <b className="up">ASO {lp.pASO ?? '—'}%</b> · <b className="dn">BSO {lp.pBSO ?? '—'}%</b></p>}
-      {pos != null && (
-        <div className="pb-range num" title="Where the price sits between the low and the high of the day (closes)">
-          <span>{nf(lo!)}</span><i><b style={{ left: `${pos}%` }} /></i><span>{nf(hi!)}</span>
-        </div>
-      )}
-    </div>
+    </Card>
   );
 }
 
@@ -129,7 +156,7 @@ function Futures({ o }: { o: Ov | null }) {
 function Stocks({ p }: { p: Panel | null }) {
   return (
     <Card title="Stocks worth a look" sub={p ? (p.indexDir > 0 ? 'with bullish index futures' : p.indexDir < 0 ? 'with bearish index futures' : 'index futures neutral') : undefined}>
-      {!p ? <Loading what="the stocks" err={null} /> : !p.top.length ? <p className="muted">No heavyweight lines up with the index futures right now.</p> : (
+      {!p ? <Loading what="the stocks" err={null} /> : !p.top.length ? <p className="muted state-note">No heavyweight lines up with the index futures right now.</p> : (
         <ul className="tt-list">
           {p.top.slice(0, 5).map((t) => (
             <li key={t.name} className={t.score > 0 ? 'up' : 'dn'}>
@@ -155,26 +182,28 @@ export function ProBoard() {
   return (
     <div className="nowboard">
       <MarketLine b={b} />
-      <ScoreCard o={o} panel={p} />
-      <div className="nb-cards" aria-label="What can I do">{main.map((n) => <Instrument key={n} name={n} line={b.lines[n]} extra={<Extra name={n} line={b.lines[n]} />} />)}</div>
-      <div className="nb-rows" aria-label={b.mcxFirst ? 'Indices at the close' : 'Commodities'}>{rest.map((n) => <Row key={n} name={n} line={b.lines[n]} />)}</div>
+      <div className="kpi-strip" aria-label="Prices">{[...main, ...rest].map((n) => <Tile key={n} name={n} line={b.lines[n]} />)}</div>
+      <div className="dgrid">
+        <div className="dgrid-score"><ScoreCard o={o} panel={p} /></div>
+        <div className="dgrid-signals"><Signals names={[...main, ...rest]} lines={b.lines} /></div>
+        <div className="dgrid-watch"><WatchOut vix={b.vix} /></div>
+      </div>
+      <h3 className="pb-h">Is the move supported?</h3>
+      <div className="pb-row">
+        <Breadth o={o} />
+        <Futures o={o} />
+        <Movers heat={b.heat.data} lines={b.lines} err={b.heat.err} />
+      </div>
       <h3 className="pb-h">The trade</h3>
       <IndexSync />
       <div className="pb-row plan">
         <OutlookGroup names={b.mcxFirst ? [...ALL_MCX, ...INDICES] : [...INDICES, ...ALL_MCX]} />
         <PredictCard />
       </div>
-      <h3 className="pb-h">Is the move supported?</h3>
-      <div className="pb-row">
+      <h3 className="pb-h">Behind the score</h3>
+      <div className="pb-row two">
         <ScoreDetailCard compact />
-        <Breadth o={o} />
-        <Futures o={o} />
-      </div>
-      <h3 className="pb-h">Who is behind it, and what to watch</h3>
-      <div className="pb-row">
-        <Movers heat={b.heat.data} lines={b.lines} err={b.heat.err} />
         <Stocks p={p} />
-        <WatchOut vix={b.vix} />
       </div>
       <p className="small-note">Each index call is the one Chart View shows; the market score is a separate, wider reading. Rules of thumb, not tested and not a forecast. Nothing here places an order.</p>
     </div>

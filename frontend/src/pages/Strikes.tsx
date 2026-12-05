@@ -80,6 +80,9 @@ export function Strikes() {
   const nifty = byWeight('NIFTY 50');
   const bank = byWeight('NIFTY BANK');
   const credit = data?.payoff.netCredit ?? null;
+  const row = (r: { label: string; names: readonly string[] }) => r.names.length > 0 && (
+    <div key={r.label} className="qp-row"><span className="qp-l">{r.label}</span><div className="qp-chips">{r.names.map((n) => <button key={n} className={`chip sm ${sel === n ? 'on' : ''}`} onClick={() => pick(n)}>{n}</button>)}</div></div>
+  );
   return (
     <div className="page">
       <header className="page-head">
@@ -90,9 +93,11 @@ export function Strikes() {
       </header>
       <Board915 sel={sel} onPick={pick} />
       <section className="card quick-picks" aria-label="Quick picks">
-        {[...QUICK.slice(0, 1), { label: 'NIFTY 50', names: nifty }, { label: 'BANK NIFTY', names: bank }, ...QUICK.slice(1)].map((r) => r.names.length > 0 && (
-          <div key={r.label} className="qp-row"><span className="qp-l">{r.label}</span><div className="qp-chips">{r.names.map((n) => <button key={n} className={`chip sm ${sel === n ? 'on' : ''}`} onClick={() => pick(n)}>{n}</button>)}</div></div>
-        ))}
+        {QUICK.slice(0, 1).map(row)}
+        <details className="qp-more">
+          <summary>More lists: NIFTY 50, BANK NIFTY, commodities</summary>
+          <div className="quick-picks">{[{ label: 'NIFTY 50', names: nifty }, { label: 'BANK NIFTY', names: bank }, ...QUICK.slice(1)].map(row)}</div>
+        </details>
       <div className="chips" role="group" aria-label="Search">
         <form className="focus-search" onSubmit={(e) => { e.preventDefault(); const v = typed.trim().toUpperCase(); if (v) { pick(v); setTyped(''); } }}>
           <input aria-label="Any F&O stock" placeholder="Any F&O stock" value={typed} onChange={(e) => setTyped(e.target.value)} />
@@ -100,7 +105,7 @@ export function Strikes() {
       </div>
       </section>
       {err && <p className="banner err" role="alert">{err}</p>}
-      {!data && !err && <p className="muted">Reading the option chain for {sel}…</p>}
+      {!data && !err && <p className="muted state-note is-loading">Reading the option chain for {sel}…</p>}
       {data && (
         <>
           <section className="strike-hero">

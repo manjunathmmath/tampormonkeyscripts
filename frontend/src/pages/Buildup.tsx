@@ -48,7 +48,7 @@ export function Buildup({ go }: { go: (p: string) => void }) {
         {s?.running && <span className="pill warn" role="status">Reading {s.done} of {s.total}{s.ready ? ' (showing the last read)' : ''}</span>}
       </div>
       {(err || s?.error) && <p className="banner err" role="alert">{err ?? s?.error}</p>}
-      {!s?.ready && !s?.error && !err && <p className="muted">The first read of the day needs yesterday's open interest of every contract and takes a few minutes.</p>}
+      {!s?.ready && !s?.error && !err && <p className="muted state-note">The first read of the day needs yesterday's open interest of every contract and takes a few minutes.</p>}
       {s?.ready && (
         <div className="bu-grid">
           {GROUPS.map(([g, title, help, side]) => {

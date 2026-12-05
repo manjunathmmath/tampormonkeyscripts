@@ -22,7 +22,7 @@ export function TrendProbCard() {
       {!b ? (
         <Loading what="the trend probability" err={err} />
       ) : !t ? (
-        <p className="muted">Not available yet.</p>
+        <p className="muted state-note">Not available yet.</p>
       ) : (
         <>
           <div className="chips" role="tablist" aria-label="Index">
@@ -88,7 +88,7 @@ export function WtcCards() {
 
 /** Every name with an active short covering / long unwinding, or a build-up that could become one. */
 export function SqueezeBoard({ rows }: { rows: SqueezeRow[] }) {
-  if (rows.length === 0) return <p className="muted">No name has an active squeeze or a building watch right now.</p>;
+  if (rows.length === 0) return <p className="muted state-note">No name has an active squeeze or a building watch right now.</p>;
   const active = rows.filter((r) => r.active);
   const watch = rows.filter((r) => !r.active);
   const row = (r: SqueezeRow) => (

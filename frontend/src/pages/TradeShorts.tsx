@@ -173,9 +173,9 @@ export function TradeShorts() {
         }}
       >
         {!scan ? (
-          <p className="muted">Loading the 9:15 scan…</p>
+          <p className="muted state-note is-loading">Loading the 9:15 scan…</p>
         ) : !list.length ? (
-          <p className="muted">No names in the chosen zones. {Object.keys(scan.items).length ? 'Tick another zone above.' : 'The 9:15 scan has no result yet; run it from the 9:15 Scanner (after 9:20 on a live day).'}</p>
+          <p className="muted state-note">No names in the chosen zones. {Object.keys(scan.items).length ? 'Tick another zone above.' : 'The 9:15 scan has no result yet; run it from the 9:15 Scanner (after 9:20 on a live day).'}</p>
         ) : cur && (
           <article className={`short-card${p ? (p.long ? ' long' : ' short') : ''}`} aria-live="polite">
             <div className="short-top">
@@ -189,7 +189,7 @@ export function TradeShorts() {
             ) : !o.ok ? (
               <p className="muted">{o.why}</p>
             ) : !p ? (
-              <p className="muted">No clear direction{o.range ? `. Range: support ${o.range.sup ? nfi(o.range.sup.price) : '—'} to resistance ${o.range.res ? nfi(o.range.res.price) : '—'}.` : '.'}</p>
+              <p className="muted state-note">No clear direction{o.range ? `. Range: support ${o.range.sup ? nfi(o.range.sup.price) : '—'} to resistance ${o.range.res ? nfi(o.range.res.price) : '—'}.` : '.'}</p>
             ) : (
               <>
                 <div className="short-call">

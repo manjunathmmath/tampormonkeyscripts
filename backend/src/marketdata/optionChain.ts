@@ -48,6 +48,8 @@ export interface ChainResult {
   day: string;
   prevDay: string;
   expiry: string;
+  /** what the OI figures are counted in: lakh for NSE / BSE, thousands for MCX */
+  unit?: 'lakh' | 'thousands';
   anchorPrice: number;
   atmStrike: number;
   chain: Chain;
@@ -165,6 +167,6 @@ export class OptionChainService {
     }
 
     const chain = buildChain({ strikeData, fetched, spotCandles, expiryDDMMYYYY: rows[0]?.expiry ?? null, day: req.day, asOf: req.asOf ?? null, intervalStr: '5minute', nowMs: this.now(), oiDivisor: mcx ? 1000 : undefined });
-    return { name: req.name, underlying: instrument, day: req.day, prevDay, expiry, anchorPrice, atmStrike, chain, skipped };
+    return { name: req.name, underlying: instrument, day: req.day, prevDay, expiry, unit: mcx ? 'thousands' : 'lakh', anchorPrice, atmStrike, chain, skipped };
   }
 }

@@ -91,7 +91,7 @@ export function FuturesAccuracy() {
       {!o ? (
         <Loading what="the accuracy" err={err} />
       ) : o.accuracy.rows.length === 0 ? (
-        <p className="muted">No remarks to score yet today.</p>
+        <p className="muted state-note">No remarks to score yet today.</p>
       ) : (
         <>
           <WinBars

@@ -39,7 +39,9 @@ function tag(block: string, name: string): string {
 
 /** Plain text of an HTML fragment. */
 export function plain(html: string): string {
-  return decode(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  // some feeds send the HTML itself written as entities (&lt;p ...&gt;): turn that back into tags first, so they are removed too
+  const real = /&lt;\/?[a-z]/i.test(html) ? decode(html) : html;
+  return decode(real.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 const OK = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'strong', 'b', 'em', 'i', 'code', 'pre', 'br', 'a']);

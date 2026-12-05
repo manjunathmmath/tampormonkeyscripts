@@ -100,7 +100,7 @@ function BigNews() {
   const list = (data?.items ?? []).filter((h) => h.tag.level === 'HIGH' && Date.now() - h.ts < 18 * 3600000).slice(0, 6);
   return (
     <Card title="Big headlines" sub="last 18 hours">
-      {!data ? <Loading what="the headlines" err={err} /> : !list.length ? <p className="muted">No high-impact headline.</p> : (
+      {!data ? <Loading what="the headlines" err={err} /> : !list.length ? <p className="muted state-note">No high-impact headline.</p> : (
         <ul className="nb-watch">{list.map((h) => <li key={h.id}><a href={h.link} target="_blank" rel="noreferrer">{h.title}</a> <span className="muted">{Math.max(1, Math.round((Date.now() - h.ts) / 3600000))} h ago</span></li>)}</ul>
       )}
     </Card>
@@ -187,7 +187,7 @@ export function MyBoard() {
         </ul>
       )}
       <div className="nb-mine">{shown.map((id) => <div key={id} className={HALF.includes(id) ? 'half' : 'full'}>{BLOCKS[id]!.render(b)}</div>)}</div>
-      {!shown.length && <p className="muted">No blocks chosen. Press Choose blocks.</p>}
+      {!shown.length && <p className="muted state-note">No blocks chosen. Press Choose blocks.</p>}
       {NOTE}
     </div>
   );
