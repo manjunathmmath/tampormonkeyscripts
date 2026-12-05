@@ -81,7 +81,7 @@ const GROUPS: { label: string; tabs: { id: string; label: string; match: (v: str
   { label: 'WATCH', tabs: [{ id: 'WATCH', label: 'WATCH', match: (v) => v.startsWith('WATCH'), tone: 'warn' }] },
 ];
 const ALL_TABS = GROUPS.flatMap((g) => g.tabs);
-const txt = (t: string): string => t.replace(/&times;/g, '×').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+const txt = (t: string): string => t.replace(/&times;/g, '×').replace(/&minus;/g, '−').replace(/&plus;/g, '+').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 const verdictTone = (v: string): string => (v.includes('BUY') || v.includes('LONG') ? 'up' : v.includes('SELL') || v.includes('SHORT') ? 'dn' : 'flat');
 const timingOf = (r: PRow): string => r.since?.label?.split(' ')[0]?.toUpperCase() ?? 'NO READ';
 const TIMING_ORDER = ['EARLY', 'MID', 'LATE', 'NOT', 'NO READ'];

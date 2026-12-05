@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dirOf, timingBreakdown, weighIndex } from './weighted';
+import { dirOf, indexVerdict, timingBreakdown, weighIndex } from './weighted';
 
 const r = (name: string, verdict: string) => ({ name, verdict, convictionPct: 60 });
 
@@ -26,5 +26,25 @@ describe('timing breakdown', () => {
     expect(t.find((x) => x.label === 'LATE')).toMatchObject({ up: 1, down: 0, upWeight: 60 });
     expect(t.find((x) => x.label === 'EARLY')).toMatchObject({ up: 0, down: 1, downWeight: 30 });
     expect(t.reduce((a, x) => a + x.up + x.down, 0)).toBe(2);
+  });
+});
+
+describe('index verdict', () => {
+  const read = (weights: Record<string, number>, rows: [string, string, string][]) => {
+    const s = weighIndex(weights, rows.map(([n, v]) => r(n, v)));
+    return indexVerdict(s, timingBreakdown(s, rows.map(([name, , label]) => ({ name, since: { label } }))), null, false);
+  };
+  it('favours a side only when it has the weight and is not late', () => {
+    expect(read({ A: 70, B: 30 }, [['A', 'BUY', 'EARLY'], ['B', 'WATCH', '']]).title).toBe('Favour longs');
+    expect(read({ A: 70, B: 30 }, [['A', 'SELL', 'MID'], ['B', 'WATCH', '']]).title).toBe('Favour shorts');
+    expect(read({ A: 70, B: 30 }, [['A', 'BUY', 'LATE'], ['B', 'WATCH', '']]).title).toBe('Up, but late');
+  });
+  it('says the rise is tiring when much of the weight is topping, else no trade', () => {
+    const top = 'CAUTION — NO SHORT, trim longs (Stage 3 topping)';
+    expect(read({ A: 40, B: 25, C: 35 }, [['A', top, ''], ['B', 'BUY', 'LATE'], ['C', 'WATCH', '']]).title).toBe('Rise is tiring: do not add');
+    expect(read({ A: 20, B: 80 }, [['A', 'BUY', 'LATE'], ['B', 'WATCH', '']]).title).toBe('No swing trade');
+  });
+  it('gives no verdict on a thin scan', () => {
+    expect(read({ A: 40, B: 60 }, [['A', 'BUY', 'EARLY']]).title).toBe('No verdict yet');
   });
 });

@@ -218,6 +218,7 @@ export function Watchlist({ go }: { go: (p: string) => void }) {
                         {open === it.token && (
                           <tr className="wl-actions"><td colSpan={7}>
                             {known && <IconButton icon="chart" label={`Open ${it.label} in the Chart View`} onClick={() => go(`chart/${encodeURIComponent(it.label)}`)} />}
+                            {known && <IconButton icon="clock" label={`Timeline of ${it.label}`} onClick={() => go(`timeline/${encodeURIComponent(it.label)}`)} />}
                             {known && <IconButton icon="eye" label={`Detail of ${it.label}`} onClick={() => go(`instrument/${encodeURIComponent(it.label)}`)} />}
                             {known && <TrackBell name={it.label} />}
                             <IconButton icon="options" label="Option strikes (Trade)" onClick={() => go('strikes')} />

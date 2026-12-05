@@ -8,14 +8,14 @@ import { Card, Loading, useLive } from './DashboardPanels';
 interface BO { up: number; dn: number; wtUp: number | null; wtDn: number | null }
 interface Group { key: string; label: string; lead: 'leading' | 'lagging'; sum: number; cap: number }
 interface StripRow { name: string; remark: string | null; dir: number; vwap: number | null; fut: number | null; premium: number | null; premiumPct: number | null }
-interface Ov {
+export interface Ov {
   market: { adCounts: Record<'all' | 'nifty' | 'bank', { a: number; d: number; n: number; net: number }>; adWeighted: { nifty: { up: number; dn: number } | null; bank: { up: number; dn: number } | null }; breakout: { nifty: BO; bank: BO; all: { up: number; dn: number } }; score: number; leading: number; signal: string; reason: string; includeLagging: boolean; breadth50: { up: number; dn: number }; coverage?: { adStocks: number; adUniverse: number }; skipped?: number };
   scoreboard: { groups: Group[]; total: number; leading: number; dir: number; confidence: number; dominant: { label: string; share: number } | null };
   strip: StripRow[];
   accuracy: { rows: { remark: string; samples: number; winRate: number; avgPts: number }[]; names: string[] };
 }
 
-const useOverview = () => useLive<Ov>(`/overview?day=${tradingDayNow()}${asOfQuery()}`, 300000);
+export const useOverview = () => useLive<Ov>(`/overview?day=${tradingDayNow()}${asOfQuery()}`, 300000);
 const callTone = (c: string): string => (/BUY|LONG/.test(c) ? 'up' : /SELL|SHORT/.test(c) ? 'dn' : 'flat');
 const remarkTone = (d: number): string => (d > 0 ? 'up' : d < 0 ? 'dn' : 'flat');
 

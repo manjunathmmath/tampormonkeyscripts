@@ -157,7 +157,7 @@ export class PositionalService {
     return row;
   }
 
-  /** the daily-chart view of some names at the close of a past day, without touching the screener's own scan (the morning report) */
+  /** the daily-chart view of some names at the close of a past day, without touching the screener's own scan (a chart's daily view) */
   async views(day: string, names: string[], onEach?: (name: string, row: PositionalRow | null) => void): Promise<void> {
     const nifty: { closes: number[] | null; pct: number } = { closes: null, pct: 0 };
     try {

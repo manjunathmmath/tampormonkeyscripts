@@ -99,7 +99,7 @@ export class OutlookService {
       candles: i.candles,
       vix: tr.vixLower && tr.vixUpper ? { lo: tr.vixLower, hi: tr.vixUpper } : null,
       strat: (await this.d.strat?.(req).catch(() => null)) ?? undefined,
-      hold: { map: this.hold, now: nowMs, active },
+      hold: { map: this.hold, now: nowMs, active, day: req.day },
     });
     return { ...o, day: req.day, asOf: req.asOf ?? null, unavailable: ['Live Context'] };
   }

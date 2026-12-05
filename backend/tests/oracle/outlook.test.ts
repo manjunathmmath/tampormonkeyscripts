@@ -84,6 +84,8 @@ describe('strong support / resistance and the probable trade: the ports equal th
         outlook({
           name: nm, sr: sr!, consensus: { net, voting, thin }, forceDir, lx, finalVerdict: fv, isIndex, candles: cands,
           vix: { lo: spot - 250, hi: spot + 250 }, strat, hold: { map: myHold, now: nowMs, active: true },
+          // the one deliberate difference from the original (a target already passed), tested in outlook.targets.test.ts
+          originalTargets: true,
         }),
       );
       // the original also returns the consensus, Live Context and dead zone objects it was given; they are inputs, not results

@@ -4,7 +4,7 @@ import { asOfQuery, nf, nfi, signed, tone, tradingDayNow } from '../lib/format';
 import { Card, Loading, useLive } from './DashboardPanels';
 
 interface Exit { exit: boolean; reasons: string[] }
-interface Panel {
+export interface Panel {
   at: string;
   entry: { direction: 'LONG' | 'SHORT' | 'WAIT'; bullish: number; bearish: number; window: string; reasons: string[]; pcrWarning: string; pcr: number };
   now: { dir: 'LONG' | 'SHORT' | 'WAIT'; total: number; conf: number; subs: { label: string; value: number }[]; levels: { entry: number; stop: number; t1: number; t2: number } | null; triggered: boolean; option: string | null; avwap: { value: number; above: boolean | null } | null };
@@ -16,7 +16,7 @@ interface Panel {
   history: { t: string; score: number; leading: number; signal: string }[];
 }
 
-const usePanel = () => useLive<Panel>(`/panel?day=${tradingDayNow()}${asOfQuery()}`, 300000);
+export const usePanel = () => useLive<Panel>(`/panel?day=${tradingDayNow()}${asOfQuery()}`, 300000);
 const dirTone = (d: string): string => (d === 'LONG' ? 'up' : d === 'SHORT' ? 'dn' : 'flat');
 const winTone = (w: string): string => (w === 'PRIME' ? 'ok' : w === 'OK' ? 'ok' : w === 'AVOID' ? 'warn' : '');
 
@@ -136,12 +136,13 @@ export function TopTradesCard() {
 }
 
 /** Every part of the composite score by instrument, then how the score moved through the day. */
-export function ScoreDetailCard() {
+export function ScoreDetailCard({ compact = false }: { compact?: boolean }) {
   const { data: p, err, at, changedAt } = usePanel();
   const groups = p ? [...new Set(p.detail.map((d) => d.group))] : [];
   const h = p?.history ?? [];
-  const W = 320;
-  const H = 110;
+  // the drawing is stretched to the card, so its own size must be near the card's, or dots and times come out huge
+  const W = compact ? 520 : 320;
+  const H = compact ? 150 : 110;
   const vals = h.map((x) => x.score);
   const lo = Math.min(0, ...vals);
   const hi = Math.max(0, ...vals, 1);
@@ -157,7 +158,7 @@ export function ScoreDetailCard() {
             <svg className="hist" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Composite score by time">
               <line x1="0" x2={W} y1={Y(0)} y2={Y(0)} stroke="var(--muted)" strokeDasharray="3 3" />
               <path d={h.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(x.score).toFixed(1)}`).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinejoin="round" />
-              {h.map((x, i) => <circle key={x.t} cx={X(i)} cy={Y(x.score)} r="3" fill={x.score >= 0 ? 'var(--up)' : 'var(--dn)'}><title>{`${x.t}: ${x.score} (${x.signal})`}</title></circle>)}
+              {h.map((x, i) => <circle key={x.t} cx={X(i)} cy={Y(x.score)} r={compact && h.length > 25 ? 2 : 3} fill={x.score >= 0 ? 'var(--up)' : 'var(--dn)'}><title>{`${x.t}: ${x.score} (${x.signal})`}</title></circle>)}
               <text x="4" y={H - 2} className="pay-t">{h[0]!.t}</text>
               <text x={W - 4} y={H - 2} textAnchor="end" className="pay-t">{h[h.length - 1]!.t}</text>
             </svg>

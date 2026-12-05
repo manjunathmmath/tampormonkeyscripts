@@ -204,13 +204,15 @@ export interface OutlookInputs {
   vix?: { lo: number; hi: number } | null;
   strat?: { outcome: string; level: string } | null;
   /** the plan hold: its memory, the clock, and whether it applies (not with a snapshot time or on a past day) */
-  hold?: { map: HoldMap; now: number; active: boolean };
+  hold?: { map: HoldMap; now: number; active: boolean; day?: string };
+  /** only the comparison with the old userscript turns this off: it allowed a target the price had already passed */
+  originalTargets?: boolean;
 }
 
 /** `_gtbOlStabilise`: the first plan of the day for a name and direction is held until price reaches its stop or target 1, the direction flips, or a different entry zone has shown for OL_HOLD_MIN minutes. */
-export function stabilise(name: string, plan: Plan, forced: boolean, spot: number, near: number, hold: { map: HoldMap; now: number; active: boolean }): void {
+export function stabilise(name: string, plan: Plan, forced: boolean, spot: number, near: number, hold: { map: HoldMap; now: number; active: boolean; day?: string }): void {
   if (!hold.active) return;
-  const key = `${name}|${forced ? 'f' : 'n'}`;
+  const key = `${name}|${hold.day ?? ''}|${forced ? 'f' : 'n'}`;
   const now = hold.now;
   let H = hold.map[key];
   const dir = plan.long ? 1 : -1;
@@ -297,7 +299,10 @@ export function outlook(i: OutlookInputs): Outlook {
       const atLevel = Math.abs(spot - ent.price) <= near;
       const entryPx = atLevel ? spot : ent.price;
       const stop = long ? ent.loP - buf : ent.hiP + buf;
-      const tg = d.zones.filter((z) => (long ? z.price > entryPx + near : z.price < entryPx - near)).sort((a, b) => (long ? a.price - b.price : b.price - a.price));
+      // a target must lie beyond the price too: with a pullback entry, a level between the entry and the price has already been passed
+      const floor = i.originalTargets ? entryPx : long ? Math.max(entryPx, spot) : Math.min(entryPx, spot);
+      const ahead = (price: number): boolean => (long ? price > floor : price < floor);
+      const tg = d.zones.filter((z) => (long ? z.price > floor + near : z.price < floor - near)).sort((a, b) => (long ? a.price - b.price : b.price - a.price));
       const t1 = tg.filter(strong)[0] || tg[0] || null;
       const t2 = t1 ? tg.filter((z) => z !== t1 && (long ? z.price > t1.price : z.price < t1.price))[0] || null : null;
       const risk = Math.abs(entryPx - stop);
@@ -316,7 +321,8 @@ export function outlook(i: OutlookInputs): Outlook {
           P.risk = atr;
           P.widened = true;
         }
-        if (P.t1 && P.risk > 0 && Math.abs(P.t1.price - entryPx) > 4 * P.risk) {
+        // pulled in only when the nearer target is still ahead of the price
+        if (P.t1 && P.risk > 0 && Math.abs(P.t1.price - entryPx) > 4 * P.risk && ahead(long ? entryPx + 2 * P.risk : entryPx - 2 * P.risk)) {
           const nz = tg.filter((z) => {
             const dd = Math.abs(z.price - entryPx);
             return dd >= 1.5 * P.risk && dd <= 4 * P.risk;

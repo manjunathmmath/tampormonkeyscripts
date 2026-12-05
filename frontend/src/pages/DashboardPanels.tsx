@@ -149,19 +149,20 @@ export function PlanBox({ plan, spot }: { plan: Plan; spot: number | null | unde
   );
 }
 
-const R0 = (n: number): string => Math.round(n).toLocaleString('en-IN');
+// whole points, except for small prices such as natural gas, where rounding would move the stop
+const R0 = (n: number): string => n.toLocaleString('en-IN', { maximumFractionDigits: Math.abs(n) < 1000 ? 1 : 0 });
 
 function OutlookRow({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
-  const { data: o } = useLive<Outlook>(`/outlook?${q(name)}`);
+  const { data: o, err } = useLive<Outlook>(`/outlook?${q(name)}`);
   const cons = useLive<{ net: number; agree: number; voting: number }>(`/consensus?${q(name)}`, 300000).data;
-  const label = name === 'NIFTY BANK' ? 'BANK NIFTY' : name;
+  const label = name === 'NIFTY BANK' ? 'BANK NIFTY' : name === 'CRUDEOILM' ? 'CRUDE OIL M' : name === 'NATGASMINI' ? 'NATURAL GAS M' : name;
   return (
     <li className="olr">
       <button className="olr-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <b className="olr-name">{label}</b>
         {o?.ok && o.spot ? <span className="num olr-px">{R0(o.spot)}</span> : null}
-        {!o ? <span className="muted">loading…</span> : !o.ok ? <span className="muted">{o.why}</span> : o.plan ? (
+        {!o ? <span className="muted">{err ? `could not be read: ${err}` : 'loading…'}</span> : !o.ok ? <span className="muted">{o.why}</span> : o.plan ? (
           <>
             <b className={`olr-call ${o.plan.long ? 'up' : 'dn'}`}>{o.forced ? 'LEAN' : 'PLAN'} ({['', 'low', 'medium', 'high'][o.rank]} confidence): {o.plan.long ? 'LONG' : 'SHORT'}</b>
             <span className={`ol-badge r${o.rank}`}>CONFIDENCE {['', 'LOW', 'MEDIUM', 'HIGH'][o.rank]}</span>
@@ -175,10 +176,10 @@ function OutlookRow({ name }: { name: string }) {
   );
 }
 
-/** The Probable trade of every index on one card: the headline of each, a click opens its full detail. */
+/** The Probable trade of every name given on one card: the headline of each, a click opens its full detail. */
 export function OutlookGroup({ names }: { names: string[] }) {
   return (
-    <Card title="Probable trade from today's metrics" sub="tap an index for the full plan">
+    <Card title="Probable trade from today's metrics" sub="tap a row for the full plan">
       <ul className="olr-list">{names.map((n) => <OutlookRow key={n} name={n} />)}</ul>
     </Card>
   );

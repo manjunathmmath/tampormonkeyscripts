@@ -8,7 +8,11 @@ import { KiteTokenStore } from './auth/kiteAuth.js';
 import { KiteClient } from './kite/client.js';
 import { buildApp } from './api/app.js';
 import { InsightService } from './marketdata/insights.js';
-import { ReportService } from './marketdata/report.js';
+import { DailyViewService } from './marketdata/dailyView.js';
+import { EntryOddsService } from './marketdata/entryOdds.js';
+import { PlanScreenService } from './marketdata/planScreen.js';
+import { IndexSyncService } from './marketdata/indexSync.js';
+import { TimelineService } from './marketdata/timeline.js';
 import { FutFlowService } from './marketdata/futFlow.js';
 import { IndexOddsService } from './marketdata/indexOdds.js';
 import { foStockSymbols } from './instruments/universe.js';
@@ -722,7 +726,7 @@ async function main(): Promise<void> {
     plan: (r) => outlookSvc.plan(r),
     headlines: () => newsSvc.headlines(),
   });
-  const reportPositional = new PositionalService({
+  const positionalSvc = new PositionalService({
       book: () => book,
       indexNames: (ix) => (ix === 'NIFTY 50' ? indexWeights.get()?.nifty50 : indexWeights.get()?.bank) ?? [],
       tokens: () => universe,
@@ -732,34 +736,48 @@ async function main(): Promise<void> {
         return t ? [...Object.keys(t['NIFTY 50']), ...Object.keys(t['NIFTY BANK'])] : [];
       },
     });
-  const reportSvc = new ReportService({
-    positional: (day, names, onEach) => reportPositional.views(day, names, onEach),
-    previousDay: (day) => previousDayFor('NIFTY 50', day, holidays()),
-    dataDir: cfg.DATA_DIR,
-    stocks: () => (book ? foStockSymbols(book).filter((n) => universe[n]) : []),
+  const entryOddsSvc = new EntryOddsService({
     tokens: tokensAll,
-    quote: (keys) => kite.quote(keys),
+    history,
+    multiplier: (r) => insightSvc.size(r).futures?.multiplier ?? null,
+    isMcx: (n) => isCommodity(book, n),
+  });
+  const planScreenSvc = new PlanScreenService({
+    stocks: () => (book ? foStockSymbols(book).filter((n) => universe[n]) : []),
     zones: (day) => Object.fromEntries(Object.entries(scanSvc.state(day).items).map(([n, it]) => [n, (it as { zone?: string }).zone])),
     scan: (day) => void scanSvc.start(day, false),
-    history, consensus: consensusSvc, oi,
-    plan: (r) => outlookSvc.plan(r),
-    size: (r) => insightSvc.size(r),
-    ticket: (r, p) => insightSvc.ticket(r, p),
-    news: async (day) => {
-      const ev = await newsSvc.events().catch(() => null);
-      const hd = await newsSvc.headlines().catch(() => null);
-      return {
-        events: (ev?.items ?? []).filter((e) => new Date(e.ts + 19800000).toISOString().slice(0, 10) === day && e.india.level !== 'LOW').map((e) => ({ time: new Date(e.ts + 19800000).toISOString().slice(11, 16), title: e.title })),
-        heads: (hd?.items ?? []).filter((h) => h.tag.level === 'HIGH' && Date.now() - h.ts < 14 * 3600000).slice(0, 8).map((h) => h.title),
-      };
-    },
-    expiryToday: (day) => (book ? [['NIFTY', 'NFO'], ['BANKNIFTY', 'NFO'], ['SENSEX', 'BFO']].filter(([u, ex]) => book!.expiries(ex!, u!)[0] === day).map(([u]) => u!) : []),
-    day: () => (settings.get('current_day_date') as string) || sessionSvc.nseDay(),
-    clock: () => { const t = new Date(Date.now() + 19800000).toISOString(); return { today: t.slice(0, 10), time: t.slice(11, 16) }; },
-    background: runBackground,
-    notify: async (text) => { if (settings.bool('tg_report')) await sendTelegram(text); },
+    quote: (keys) => kite.quote(keys),
   });
-  setInterval(() => { if (book && tokens.validToken()) void reportSvc.tick().catch((e: Error) => log.warn({ err: { message: e.message } }, 'morning report failed')); }, 30_000).unref();
+  const syncDay = (): string => (settings.get('current_day_date') as string) || sessionSvc.nseDay();
+  const indexSyncSvc = new IndexSyncService({
+    consensus: consensusSvc,
+    plan: (r) => outlookSvc.plan(r),
+    guard: async (day) => (await decisions.finalVerdict({ name: 'NIFTY 50', day })).marketSignal === 'NO TRADE',
+    candles: async (name, day) => (universe[name] ? history.candles({ token: universe[name]!, interval: '5minute', from: day, to: day }) : []),
+    store,
+    day: syncDay,
+    // a day pinned in Settings is a replay: nothing is recorded then
+    clock: () => {
+      const t = new Date(Date.now() + 19800000).toISOString();
+      return { open: sessionSvc.nseTicking() && syncDay() === t.slice(0, 10), time: t.slice(11, 16) };
+    },
+  });
+  // recorded by the server every minute while NSE trades, whether or not a screen is open
+  setInterval(() => { if (book && tokens.validToken() && sessionSvc.nseTicking()) void runBackground(() => indexSyncSvc.read()).catch((e: Error) => log.warn({ err: { message: e.message } }, 'index sync failed')); }, 60_000).unref();
+  const timelineSvc = new TimelineService({
+    history, book: () => book, tokens: tokensAll, isMcx: (n) => isCommodity(book, n), holidays,
+    strikeDiffs: () => strikeDiffs, scanZone: (day, name) => scanSvc.state(day).items[name]?.zone, vol: volIndex,
+    anchor: () => (settings.bool('use_ltp_for_strike') ? 'ltp' : 'open'),
+    expiryPref: (u, mcx) => expiryPrefOf(u, mcx),
+    orders: () => kite.orders(),
+    background: runBackground,
+    clock: () => { const t = new Date(Date.now() + 19800000).toISOString(); return { today: t.slice(0, 10), time: t.slice(11, 16) }; },
+  });
+  const dailyViewSvc = new DailyViewService({
+    dataDir: cfg.DATA_DIR,
+    positional: (day, names, onEach) => positionalSvc.views(day, names, onEach),
+    previousDay: (day) => previousDayFor('NIFTY 50', day, holidays()),
+  });
   const futFlowSvc = new FutFlowService({
     book: () => book, tokens: tokensAll, history, quote: (keys) => kite.quote(keys), background: runBackground,
     stocks: () => (book ? foStockSymbols(book).filter((n) => universe[n]) : []),
@@ -771,7 +789,11 @@ async function main(): Promise<void> {
   const app = buildApp({
     indexOdds: indexOddsSvc,
     futFlow: futFlowSvc,
-    report: reportSvc,
+    dailyView: dailyViewSvc,
+    entryOdds: entryOddsSvc,
+    planScreen: planScreenSvc,
+    indexSync: indexSyncSvc,
+    timeline: timelineSvc,
     insights: insightSvc,
     appSecret: cfg.APP_SECRET,
     apiKey: cfg.KITE_API_KEY,
@@ -802,7 +824,7 @@ async function main(): Promise<void> {
     refresher,
     progress,
     orderFlow,
-    positional: reportPositional,
+    positional: positionalSvc,
     curve: curveSvc,
     squeeze: squeezeSvc,
     weightedOi: new WeightedOiService({ progress, oi, top10: () => indexWeights.get()?.top10 }),

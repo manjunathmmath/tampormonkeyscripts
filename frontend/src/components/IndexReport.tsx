@@ -3,7 +3,7 @@ import { api } from '../api';
 import { Loading, useLive } from '../pages/DashboardPanels';
 import type { PRow } from '../pages/Positional';
 import { dayFor, nf, signed, tone } from '../lib/format';
-import { timingBreakdown, type WSummary } from '../lib/weighted';
+import { indexVerdict, timingBreakdown, type WSummary } from '../lib/weighted';
 
 interface Odds { n: number; reversed: number; continued: number; neither: number; low: number; high: number }
 interface OddsData { why?: string; asOf: string; close: number; side: 'above' | 'below'; vs200Pct: number; move20: number; atr: number; similar: string; horizons: { sessions: number; like: Odds | null; any: Odds | null; read: string }[] }
@@ -22,8 +22,17 @@ export function IndexReport({ index, summary, rows, day }: { index: string; summ
     void api('/insight/breadthlog', { method: 'POST', body: { day, index, bull: Math.round(summary.bull), bear: Math.round(summary.bear), scanned: Math.round(summary.scanned), earlyUp: Math.round(early.up), earlyDown: Math.round(early.down), lateUp: Math.round(late.up), lateDown: Math.round(late.down) } }).catch(() => undefined);
   }, [day, index, Math.round(summary.bull), Math.round(summary.bear), Math.round(summary.scanned)]); // eslint-disable-line react-hooks/exhaustive-deps
   const below = o?.side === 'below';
+  const v = indexVerdict(summary, t, o && !o.why ? o.horizons : null, below);
   return (
     <>
+      <div className={`wp-verdict ${v.tone}`}>
+        <small>Verdict for the coming days (a rule of thumb, not tested)</small>
+        <b>{v.title}</b>
+        <p>{v.action}</p>
+        <ul className="num">{v.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+      </div>
+      <details className="why">
+      <summary>The numbers behind it</summary>
       <h4 className="wp-h">Where the stocks are in their move</h4>
       <div className="rp-scroll">
         <table className="rp-table num">
@@ -57,6 +66,7 @@ export function IndexReport({ index, summary, rows, day }: { index: string; summ
           <p className="small-note">"First" means price moved one average daily range ({nf(o.atr)} points) that way before moving as far the other way. These are past frequencies, not a forecast.</p>
         </>
       )}
+      </details>
     </>
   );
 }

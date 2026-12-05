@@ -3,6 +3,7 @@ import { Stamp } from '../components/Stamp';
 import { Info } from '../components/Info';
 import { IconButton } from '../components/IconButton';
 import { FutBar, type FutData } from '../components/FutBar';
+import { EntryCheck } from '../components/EntryCheck';
 import { futWords, readingAt, runs, scoreWord } from '../lib/strips';
 import { FutFlow } from '../components/FutFlow';
 import { OiMoviePanel, InsightModal, MarkerNote, type InsightTab, type Marker } from '../components/Insights';
@@ -11,7 +12,7 @@ import { useOnDemand } from '../lib/refresh';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ColorType, CrosshairMode, LineStyle, createChart, type IChartApi, type ISeriesApi, type UTCTimestamp } from 'lightweight-charts';
 import { api, history, universe, type Candle, type OiAnalysis, type ScanItem, type ScanState, type ScoreResult } from '../api';
-import { addDays, asOfQuery, dayFor, getSnapshot, marketState, nf, nfi, signed, tone, tradingDayNow } from '../lib/format';
+import { addDays, asOfQuery, dayFor, getSnapshot, isMcxName, marketState, nf, nfi, signed, tone, tradingDayNow } from '../lib/format';
 import { usePoll } from '../lib/hooks';
 import { useLiveTicks } from '../lib/live';
 
@@ -97,6 +98,18 @@ function readLayers(): Layers {
   } catch {
     return all;
   }
+}
+
+function useMarketGuard(name: string, day: string): boolean | null {
+  const nse = !isMcxName(name);
+  const [g, setG] = useState<boolean | null>(null);
+  useOnDemand(async () => {
+    setG(null);
+    if (!nse) return;
+    const o = await api<{ marketSignal: string }>(`/finalverdict?name=${encodeURIComponent(name)}&day=${day}${asOfQuery()}`).catch(() => null);
+    setG(o ? o.marketSignal === 'NO TRADE' : null);
+  }, [name, day]);
+  return g;
 }
 
 interface ExtraLine {
@@ -713,6 +726,12 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       lines.current.push(cs.createPriceLine({ price: x.price, color: x.color, lineWidth: 1, lineStyle: x.dashed ? LineStyle.Dashed : LineStyle.Solid, axisLabelVisible: false, title: '' }));
       labels.current.push({ price: x.price, title: x.title, color: x.color });
     }
+    // the price from which the first target is worth 1.5 times the risk
+    if (plan?.t1) {
+      const at = (plan.t1.price + 1.5 * plan.stop) / 2.5;
+      lines.current.push(cs.createPriceLine({ price: at, color: css('--accent'), lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: '' }));
+      labels.current.push({ price: at, title: '1.5R from here', color: css('--accent') });
+    }
     setLbVer((n) => n + 1);
     if (!scanItem || !layers.levels) return;
     const add = (price: number | null, title: string, color: string, style: LineStyle) => {
@@ -726,15 +745,24 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     add(scanItem.bso, `BSO${pctOf('pBSO')}`, css('--dn'), LineStyle.Dashed);
     add(scanItem.bst, `BST${pctOf('pBST')}`, css('--dn'), LineStyle.Solid);
     setLbVer((n) => n + 1);
-  }, [scanItem, dark, candles.length, extra, layers.levels, lp, layers.prob]);
+  }, [scanItem, dark, candles.length, extra, layers.levels, lp, layers.prob, plan?.stop, plan?.t1?.price]);
 
   const dayCandles = candles.filter((k) => k[0].slice(0, 10) === day);
+  // the market-wide no-trade guard, for NSE names only
+  const guard = useMarketGuard(sym, day);
   const last = dayCandles[dayCandles.length - 1];
   // no change is shown until the previous close is known: measuring from the open instead can even show the wrong sign
   const ref = prevDay && prevDay.key === `${token}|${shownDay}` ? prevDay.close : null;
   const px = tick && tick.ltp > 0 && live ? tick.ltp : last?.[4];
   const chg = px != null && ref != null ? px - ref : null;
   const pct = chg != null && ref ? (chg / ref) * 100 : null;
+
+  // the daily-chart view sits at the end of the plan line: the header has no room for it with several charts side by side
+  const dailyChip = daily?.name === sym && daily.trend ? (
+    <button type="button" className={`daily-chip ${daily.trend.dir > 0 ? 'up' : daily.trend.dir < 0 ? 'dn' : ''}`} onClick={() => setDailyOpen(!dailyOpen)} aria-expanded={dailyOpen} title={`Positional view from daily candles at the close of ${daily.asOf}: ${daily.trend.verdict}${daily.trend.timing ? ` · ${daily.trend.timing}` : ''}. Tap for its levels.`}>
+      Daily: {daily.trend.verdict.replace(/\s*\(.*\)\s*/, '')}{daily.trend.conviction != null ? ` ${daily.trend.conviction}%` : ''}
+    </button>
+  ) : null;
 
   return (
     <div className={`page chart-page${embedded ? ' embedded' : ''}${active ? ' active' : ''}`} onPointerDown={onActive}>
@@ -750,13 +778,8 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         <div className="cv-chips">
           {cons && <span className={`call ${cons.outcome.includes('LONG') ? 'up' : cons.outcome.includes('SHORT') ? 'dn' : 'flat'}`}>{cons.outcome}</span>}
           {cons && <span className={`num score-chip ${tone(cons.score.score.total)}`}>score {signed(cons.score.score.total, 2)}</span>}
-          {cons?.deadZoneBand && !cons.deadZoneBand.broken && <span className="chip-dz">dead zone</span>}
+          {cons?.deadZoneBand && !cons.deadZoneBand.broken && !/dead zone/i.test(cons.outcome) && <span className="chip-dz">dead zone</span>}
           {!plan && <span className="chip-noplan" title="A plan needs the option chain and a clear direction. It appears here and on the chart when ready.">no plan yet</span>}
-          {daily?.name === sym && daily.trend && (
-            <button type="button" className={`daily-chip ${daily.trend.dir > 0 ? 'up' : daily.trend.dir < 0 ? 'dn' : ''}`} onClick={() => setDailyOpen(!dailyOpen)} aria-expanded={dailyOpen} title={`Positional view from daily candles at the close of ${daily.asOf}: ${daily.trend.verdict}`}>
-              Daily: {daily.trend.verdict.replace(/\s*\(.*\)\s*/, '')}{daily.trend.conviction != null ? ` ${daily.trend.conviction}%` : ''}{daily.trend.timing ? ` · ${daily.trend.timing}` : ''}
-            </button>
-          )}
         </div>
         <IconButton icon="eye" label="Insights: position size, option ticket, OI movie, days like today, what changed" onClick={() => setInsight('size')} />
         <div className="quote-block">
@@ -773,9 +796,8 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         </p>
       )}
 
-      {!plan && embedded && <div className="plan-line none level">No trade plan yet</div>}
-      {plan && (
-      <div className={`plan-line ${plan.long ? 'up' : 'dn'}`}>
+      {(plan || embedded || dailyChip) && (
+      <div className={`plan-line ${plan ? (plan.long ? 'up' : 'dn') : dailyChip ? 'none' : 'none level'}`}>
         {plan ? (
           <>
             <b>{plan.long ? 'LONG' : 'SHORT'} plan</b>
@@ -786,9 +808,26 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
             {plan.t1 && plan.entryPx !== plan.stop && <span className="muted">R:R {(Math.abs(plan.t1.price - plan.entryPx) / Math.abs(plan.entryPx - plan.stop)).toFixed(1)}</span>}
           </>
         ) : (
-          null
+          embedded && <span>No trade plan yet</span>
         )}
+        {dailyChip}
       </div>
+      )}
+
+      {plan && px != null && (
+        <EntryCheck
+          key={sym}
+          name={sym}
+          day={day}
+          input={{
+            long: plan.long, entry: plan.entryPx, stop: plan.stop, t1: plan.t1?.price ?? null, price: px,
+            call: cons?.outcome ?? '',
+            // while live the newest candle is still forming, so the one before it is judged
+            candle: (() => { const k = dayCandles[dayCandles.length - (live ? 2 : 1)]; return k ? { open: k[1], high: k[2], low: k[3], close: k[4] } : null; })(),
+            deadZone: !!cons?.deadZoneBand && !cons.deadZoneBand.broken,
+            guard,
+          }}
+        />
       )}
 
       {dailyOpen && daily?.name === sym && daily.trend && (

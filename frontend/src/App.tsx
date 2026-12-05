@@ -29,7 +29,9 @@ import { Heatmap } from './pages/Heatmap';
 import { Positions } from './pages/Positions';
 import { News } from './pages/News';
 import { Radar } from './pages/Radar';
-import { Report } from './pages/Report';
+import { PlanBoard } from './pages/PlanBoard';
+import { Timeline } from './pages/Timeline';
+import { Sentiment } from './pages/Sentiment';
 import { Buildup } from './pages/Buildup';
 import { TradeShorts } from './pages/TradeShorts';
 import { RefreshControls, RefreshProvider } from './lib/refresh';
@@ -73,16 +75,18 @@ function Login({ onDone, error }: { onDone: () => void; error: string | null }) 
 }
 
 /** `main` items stay in the phone's bottom bar; the others live in the More sheet (all of them show in the side rail on wide screens) */
-const KNOWN = ['dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'radar', 'report', 'buildup'];
+const KNOWN = ['dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'radar', 'buildup', 'planboard', 'timeline', 'sentiment'];
 const NAV = [
   // the screens used all day, on top
   { page: 'chart', label: 'Chart View', short: 'Charts', icon: 'chart', main: true, group: 'Favourites' },
-  { page: 'report', label: 'Morning report', short: 'Report', icon: 'book', main: false, group: 'Favourites' },
   { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'markets', main: true, group: 'Favourites' },
   { page: 'radar', label: 'Setup radar', short: 'Radar', icon: 'focus', main: false, group: 'Favourites' },
   // across both markets: what you trade from, in the order you reach for it
   { page: 'dashboard', label: 'Dashboard', icon: 'dashboard', main: true, group: 'Trade' },
   { page: 'focus', label: 'Trade Focus', short: 'Focus', icon: 'focus', main: true, group: 'Trade' },
+  { page: 'planboard', label: 'Plan board', short: 'Plans', icon: 'cards', main: false, group: 'Trade' },
+  { page: 'timeline', label: 'Timeline', short: 'Timeline', icon: 'clock', main: false, group: 'Trade' },
+  { page: 'sentiment', label: 'Sentiment', short: 'Mood', icon: 'markets', main: false, group: 'Trade' },
   { page: 'positions', label: 'Positions', short: 'Positions', icon: 'table', main: false, group: 'Trade' },
   { page: 'news', label: 'News & events', short: 'News', icon: 'bell', main: false, group: 'Trade' },
   // the equity and index market
@@ -313,7 +317,9 @@ export function App() {
           {page === 'heatmap' && <Heatmap />}
           {page === 'positions' && <Positions />}
           {page === 'radar' && <Radar go={go} />}
-          {page === 'report' && <Report go={go} />}
+          {page === 'planboard' && <PlanBoard />}
+          {page === 'sentiment' && <Sentiment name={arg ? decodeURIComponent(arg) : null} go={go} />}
+          {page === 'timeline' && <Timeline name={arg ? decodeURIComponent(arg) : null} go={go} />}
           {page === 'buildup' && <Buildup go={go} />}
           {page === 'news' && <News />}
           {page === 'shorts' && <TradeShorts />}

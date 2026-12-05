@@ -24,6 +24,8 @@ export interface KiteClientDeps {
   apiKey: string;
   getAccessToken: () => string | undefined;
   fetchImpl?: FetchLike;
+  /** how long one request may take (ms) */
+  timeoutMs?: number;
   limiter?: RateLimiter;
   cache?: TtlCache;
   baseUrl?: string;
@@ -33,6 +35,9 @@ export interface KiteClientDeps {
  * The only place that talks to Kite Connect (REST). Read-only: there is deliberately no order method.
  * Calls are paced by the rate limiter and identical reads inside a short TTL share one response.
  */
+/** how long one request to Kite may take before it is given up */
+export const REQUEST_TIMEOUT_MS = 25_000;
+
 export class KiteClient {
   private readonly fetchImpl: FetchLike;
   private readonly limiter: RateLimiter;
@@ -58,8 +63,18 @@ export class KiteClient {
     for (const [k, v] of Object.entries(query ?? {})) for (const item of Array.isArray(v) ? v : [v]) qs.append(k, item);
     const url = `${this.base}${path}${qs.toString() ? `?${qs.toString()}` : ''}`;
     return this.limiter.schedule(bucket, async () => {
-      const res = await this.fetchImpl(url, { headers: { 'X-Kite-Version': '3', Authorization: `token ${this.deps.apiKey}:${token}` } });
-      const text = await res.text();
+      // requests go one at a time, so one that never answers would stop every other: give up after REQUEST_TIMEOUT_MS
+      const init = { headers: { 'X-Kite-Version': '3', Authorization: `token ${this.deps.apiKey}:${token}` }, signal: AbortSignal.timeout(this.deps.timeoutMs ?? REQUEST_TIMEOUT_MS) };
+      let res: Awaited<ReturnType<FetchLike>>;
+      let text: string;
+      try {
+        res = await this.fetchImpl(url, init as Parameters<FetchLike>[1]);
+        text = await res.text();
+      } catch (e) {
+        const name = (e as { name?: string }).name;
+        if (name === 'TimeoutError' || name === 'AbortError') throw new KiteApiError(504, 'NetworkException', 'Kite did not answer in time');
+        throw e;
+      }
       if (res.ok) return text;
       let type = 'GeneralException';
       let message = `HTTP ${res.status}`;
@@ -109,6 +124,11 @@ export class KiteClient {
   /** Positions of the day (read-only): each carries Kite's own pnl. */
   positions(): Promise<{ day?: RawPosition[]; net?: RawPosition[] }> {
     return this.cache.getOrLoad('positions', 10_000, () => this.json('/portfolio/positions', undefined, 'default'));
+  }
+
+  /** The day's orders (read-only: the app never places or changes one). */
+  orders(): Promise<Record<string, unknown>[]> {
+    return this.cache.getOrLoad('orders', 10_000, () => this.json('/orders', undefined, 'default'));
   }
 
   /** Historical candles. `from` / `to` are "YYYY-MM-DD HH:mm:ss" or "YYYY-MM-DD". Open interest included when `oi` is true. */

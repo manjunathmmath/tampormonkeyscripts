@@ -25,6 +25,8 @@ interface Job {
   run: () => Promise<void>;
 }
 
+export const HIGH_IN_A_ROW = 6;
+
 export class RateLimiter {
   private queues = new Map<Bucket, { high: Job[]; low: Job[]; busy: boolean }>();
   private lastStart = new Map<Bucket, number>();
@@ -71,13 +73,17 @@ export class RateLimiter {
     });
   }
 
-  /** one job at a time, always the oldest high-priority job first, then the oldest background job */
+  /** one job at a time: the oldest high-priority job first, but after HIGH_IN_A_ROW of them one waiting background job gets a turn */
   private async pump(q: { high: Job[]; low: Job[]; busy: boolean }): Promise<void> {
     if (q.busy) return;
     q.busy = true;
     try {
+      let high = 0;
       for (;;) {
-        const job = q.high.shift() ?? q.low.shift();
+        // without a turn for background work, open charts could keep a background job waiting for as long as they stay busy
+        const turn = high >= HIGH_IN_A_ROW && q.low.length > 0;
+        const job = turn ? q.low.shift() : q.high.shift() ?? q.low.shift();
+        high = turn ? 0 : high + 1;
         if (!job) break;
         await job.run();
       }

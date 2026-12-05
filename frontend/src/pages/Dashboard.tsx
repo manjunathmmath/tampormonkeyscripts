@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { NextEvent } from './News';
+import { ProBoard } from './ProBoard';
+import { CommodityView, CompactView, MorningView, MyBoard } from './DashViews';
 import { Info } from '../components/Info';
 import { DivBars, OiButterfly } from '../components/Charts';
 import { api, type ConsensusResult, type LevelProbResult, type OiAnalysis, type ScoreResult } from '../api';
@@ -11,10 +13,10 @@ import { PositionalCard } from './PositionalCard';
 import { ScoreHero, FuturesStrip, FuturesAccuracy, BreadthCard } from './Overview';
 import { PriceActionGrid } from './PriceAction';
 import { IndexSummary } from './IndexSummary';
-import { TrendProbCard, WtcCards } from './BoardCards';
+import { WtcCards } from './BoardCards';
 import { TradeNowCard, PillarsCard, TopTradesCard, ScoreDetailCard } from './TradePanel';
 import { BreakoutStrip, FuturesCard, LevelDecisionCard } from './DecisionCards';
-import { FinalVerdictCard, LiveContextCard, PredictCard, OutlookCard, OutlookGroup, SignalsCard, SupportResistanceCard, MacroCard, FearGreedCard, WeightedCard, SqueezeCard, CurveCard, OrderFlowCard } from './DashboardPanels';
+import { FinalVerdictCard, LiveContextCard, PredictCard, OutlookCard, OutlookGroup, SignalsCard, SupportResistanceCard, MacroCard, WeightedCard, SqueezeCard, CurveCard, OrderFlowCard } from './DashboardPanels';
 
 const NAMES = ['NIFTY 50', 'NIFTY BANK'] as const;
 type Name = (typeof NAMES)[number];
@@ -290,8 +292,49 @@ function Fold({ id, title, children, dflt = true }: { id: string; title: string;
   );
 }
 
-/** The market-wide picture: the score and what it is made of, the three indices at a glance, price action, breadth, futures and the broad drivers. Each index's own detail is on its page. */
+const TAB_KEY = 'groot.dash.tab';
+const TABS = [['now', 'Now'], ['compact', 'Compact'], ['morning', 'Morning'], ['mcx', 'Commodities'], ['mine', 'My board'], ['details', 'Details']] as const;
+type Tab = (typeof TABS)[number][0];
+const readTab = (): Tab => {
+  try {
+    const t = localStorage.getItem(TAB_KEY);
+    return TABS.some(([k]) => k === t) ? (t as Tab) : 'now';
+  } catch {
+    return 'now';
+  }
+};
+
+/** Several views of the same market; the one last used opens again. "Details" holds every card. */
 export function Dashboard() {
+  const [tab, setTab] = useState(readTab);
+  const pick = (t: Tab): void => {
+    setTab(t);
+    try {
+      localStorage.setItem(TAB_KEY, t);
+    } catch {
+      /* not remembered */
+    }
+  };
+  return (
+    <div className="dash">
+      <header className="page-head">
+        <h1>Dashboard</h1>
+        <div className="seg" role="tablist" aria-label="Dashboard view">
+          {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
+        </div>
+      </header>
+      {tab === 'now' && <ProBoard />}
+      {tab === 'compact' && <CompactView />}
+      {tab === 'morning' && <MorningView />}
+      {tab === 'mcx' && <CommodityView />}
+      {tab === 'mine' && <MyBoard />}
+      {tab === 'details' && <DashboardDetails />}
+    </div>
+  );
+}
+
+/** The market-wide detail: the score and what it is made of, the indices, price action, breadth, futures and the broad drivers. */
+function DashboardDetails() {
   const jump = (id: string): void => {
     const el = document.getElementById(id);
     if (el) {
@@ -300,39 +343,39 @@ export function Dashboard() {
     }
   };
   return (
-    <div className="dash">
-      <header className="page-head">
-        <div>
-          <h1>Dashboard</h1>
-          <p className="sub">The market first: score, breadth, the trade, then the detail.</p>
-        </div>
-      </header>
+    <>
       <NextEvent />
       <nav className="dash-jump" aria-label="Jump to">
         {JUMPS.map(([id, l]) => <button key={id} className="chip" onClick={() => jump(id)}>{l}</button>)}
       </nav>
       <div id="dash-score"><ScoreHero /></div>
+      <h3 className="pb-h">The trade</h3>
       <div id="dash-trade" className="dash-stack">
         <TradeNowCard />
-        <OutlookGroup names={['NIFTY 50', 'NIFTY BANK', 'SENSEX']} />
+        <div className="pb-row plan dd">
+          <OutlookGroup names={['NIFTY 50', 'NIFTY BANK', 'SENSEX', 'GOLDM', 'SILVERM', 'CRUDEOILM', 'NATGASMINI']} />
+          <PredictCard />
+        </div>
       </div>
-      <div id="dash-breadth" className="dash-stack"><BreadthCard /><BreakoutStrip /></div>
+      <h3 className="pb-h">Breadth and futures</h3>
+      <div id="dash-breadth" className="pb-row two dd"><BreadthCard /><BreakoutStrip /></div>
       <FuturesStrip />
+      <h3 className="pb-h">The indices</h3>
       <div id="dash-indices" className="dash-stack"><IndexSummary /><PriceActionGrid /></div>
       <Fold id="dash-lean" title="Lean and drivers">
-        <div className="market-cards"><PredictCard /><TrendProbCard /><MacroCard /><FearGreedCard /></div>
+        <p className="small-note">Sentiment, including Fear &amp; Greed, is now on the <a href="#/sentiment">Sentiment</a> page.</p>
+        <MacroCard />
       </Fold>
       <Fold id="dash-pillars" title="Pillars, stocks and score history">
-        <div className="market-cards"><PillarsCard /><TopTradesCard /><ScoreDetailCard /></div>
+        <div className="pb-row dd"><PillarsCard /><TopTradesCard /><ScoreDetailCard compact /></div>
       </Fold>
       <Fold id="dash-rel" title="Reliability and breadth">
-        <div className="market-cards"><FuturesAccuracy /></div>
+        <div className="pb-row two dd"><FuturesAccuracy /><WeightedCard /></div>
         <WtcCards />
-        <WeightedCard />
       </Fold>
       <Fold id="dash-pos" title="Positional screener" dflt={false}>
         <PositionalCard />
       </Fold>
-    </div>
+    </>
   );
 }

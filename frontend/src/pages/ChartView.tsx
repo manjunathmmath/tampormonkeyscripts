@@ -1,3 +1,5 @@
+import { IndexSync } from '../components/IndexSync';
+import { TodaySummary } from '../components/TodaySummary';
 import { Icon } from '../components/Icon';
 import { SizeCard } from '../components/Insights';
 import { Info } from '../components/Info';
@@ -207,9 +209,11 @@ function Inspector({ name }: { name: string }) {
   return (
     <aside className="cv-insp" aria-label="Inspector">
       <h3>{name}</h3>
+      <TodaySummary key={name} name={name} />
+      <a className="link-btn" href={`#/timeline/${encodeURIComponent(name)}`}>Timeline of the day →</a>
       <div className="chips" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={`chip sm ${tab === t ? 'on' : ''}`} onClick={() => pick(t)}>{t}</button>)}</div>
       {tab === 'Gates' && <FocusBody name={name} />}
-      {tab === 'Trade' && <><OutlookCard name={name} /><SizeCard name={name} /></>}
+      {tab === 'Trade' && <>{['NIFTY 50', 'NIFTY BANK', 'SENSEX'].includes(name) && <IndexSync compact />}<OutlookCard name={name} /><SizeCard name={name} /></>}
       {tab === 'Levels' && <SupportResistanceCard name={name} />}
       {tab === 'Agreement' && <SignalsCard name={name} />}
       {tab === 'Positional' && <PositionalTab name={name} />}

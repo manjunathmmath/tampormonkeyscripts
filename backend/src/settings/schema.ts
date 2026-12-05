@@ -47,7 +47,6 @@ export function buildGroups(commodities: string[]): Group[] {
         { key: 'tg_open', label: 'Telegram: NSE open snapshot (about 09:20)', type: 'checkbox', default: true, usedBy: 'Telegram updates', help: 'Open prices, the 9:15 zones and levels, breadth, the market score and the Probable trade of each index.' },
         { key: 'tg_close', label: 'Telegram: NSE close summary (about 15:35)', type: 'checkbox', default: true, usedBy: 'Telegram updates', help: 'Index changes, the score, how the day plans did and the heavyweights that moved.' },
         { key: 'tg_mcxopen', label: 'Telegram: MCX open snapshot', type: 'checkbox', default: true, usedBy: 'Telegram updates', help: 'GOLDM, SILVERM and CRUDEOILM open prices, zones, levels and plans when the commodity market starts trading.' },
-        { key: 'tg_report', label: 'Morning report to Telegram (about 09:45)', type: 'checkbox', default: true, usedBy: 'the Report screen' },
         { key: 'tg_mcxclose', label: 'Telegram: MCX close summary (late evening)', type: 'checkbox', default: true, usedBy: 'Telegram updates' },
       ],
     },
