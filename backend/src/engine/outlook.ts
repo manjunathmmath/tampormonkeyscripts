@@ -205,7 +205,7 @@ export interface OutlookInputs {
   strat?: { outcome: string; level: string } | null;
   /** the plan hold: its memory, the clock, and whether it applies (not with a snapshot time or on a past day) */
   hold?: { map: HoldMap; now: number; active: boolean; day?: string };
-  /** only the comparison with the old userscript turns this off: it allowed a target the price had already passed */
+  /** only the comparison with the old userscript turns this on: it allowed a target the price had already passed, and set no smallest stop before the third candle */
   originalTargets?: boolean;
 }
 
@@ -312,7 +312,9 @@ export function outlook(i: OutlookInputs): Outlook {
       // sanity pass: a stop closer than one average 5-minute range is widened to one range; a first target farther than 4 x the risk is pulled in
       const ocs = i.candles;
       const on = ocs ? Math.min(14, ocs.length) : 0;
-      if (ocs && on >= 3) {
+      // The old script waited for three candles; that let a stop a few points from the entry through in the first minutes (seen at 09:20),
+      // so from the first candle on, whatever candles there are set the smallest stop.
+      if (ocs && on >= (i.originalTargets ? 3 : 1)) {
         let atr = 0;
         for (let k = ocs.length - on; k < ocs.length; k++) atr += parseFloat(String(ocs[k]![2])) - parseFloat(String(ocs[k]![3]));
         atr /= on;

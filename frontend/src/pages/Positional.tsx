@@ -74,8 +74,8 @@ const GROUPS: { label: string; tabs: { id: string; label: string; match: (v: str
     tabs: [
       { id: 'LONGF', label: 'LONG forming', match: (v) => v.includes('LONG forming'), tone: 'up' },
       { id: 'SHORTF', label: 'SHORT forming', match: (v) => v.includes('SHORT forming'), tone: 'dn' },
-      { id: 'BASING', label: 'BASING', match: (v) => v.includes('Basing'), tone: 'warn' },
-      { id: 'TOPPING', label: 'TOPPING', match: (v) => v.includes('Topping'), tone: 'warn' },
+      { id: 'BASING', label: 'BASING', match: (v) => /basing/i.test(v), tone: 'warn' },
+      { id: 'TOPPING', label: 'TOPPING', match: (v) => /topping/i.test(v), tone: 'warn' },
     ],
   },
   { label: 'WATCH', tabs: [{ id: 'WATCH', label: 'WATCH', match: (v) => v.startsWith('WATCH'), tone: 'warn' }] },

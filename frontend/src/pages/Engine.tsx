@@ -15,6 +15,7 @@ interface Status {
   check: { at: number; running: boolean; rows: { label: string; group: string; matched: number; exact: number; onlyKite: number; maxPriceDiff: number; volumeRatio: number | null; verdict: string }[] };
   history: { served: number; servedLastMinute: number; seeds: number; fallback: Record<string, number>; kiteCalls: number; limiter: Record<string, Lim> };
 }
+interface Perf { windowMinutes: number; total: number; routes: { route: string; calls: number; perMinute: number; avgMs: number; maxMs: number; totalSeconds: number }[] }
 interface Row { token: number; label: string; group: string; seeded: boolean; fresh: boolean; src: string | null; candles: number; lastCandle: string | null; ticks: number; tickAgeSec: number | null; ltp: number | null; oi: number | null; volume: number | null; hasTick: boolean }
 interface Ev { at: number; kind: string; text: string }
 interface Verify { error?: string; label: string; day: string; live: number; kite: number; matched: number; onlyLive: number; onlyKite: number; exact: number; maxPriceDiff: number; volumeLive: number; volumeKite: number; volumeRatio: number | null; oiLast: { live: number | null; kite: number | null } | null; rows: { time: string; live: number[]; kite: number[]; note: string }[]; verdict: string }
@@ -35,6 +36,43 @@ function pill(r: Row): [string, string] {
   if (!r.seeded) return r.hasTick ? ['ticks only', 'warn'] : ['waiting', 'muted'];
   if (!r.fresh) return ['stale', 'err'];
   return r.hasTick ? ['live', 'ok'] : ['silent', 'warn'];
+}
+
+/** What the screens ask the server for, ranked by the time it costs: the place to look when things feel slow. */
+function Busiest() {
+  const [p, setP] = useState<Perf | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = (): void => void api<Perf>('/system/perf').then((r) => live && setP(r)).catch(() => undefined);
+    load();
+    const t = window.setInterval(load, 10000);
+    return () => { live = false; window.clearInterval(t); };
+  }, []);
+  return (
+    <section className="card">
+      <div className="card-head"><h2>Busiest requests</h2><Info text="Every request the screens make to the server in the last 15 minutes, ranked by the total time the server spent on it. Many calls per minute, or a high average, is where slowness comes from. Counted since the server last started." /></div>
+      {!p ? <p className="muted state-note">Loading…</p> : !p.routes.length ? <p className="muted state-note">Nothing yet. Use the app for a few minutes, then look here.</p> : (
+        <div className="tablewrap">
+          <table className="tbl">
+            <thead><tr><th>Request</th><th>Calls / min</th><th>Calls</th><th>Average</th><th>Slowest</th><th>Time spent</th></tr></thead>
+            <tbody>
+              {p.routes.slice(0, 15).map((r) => (
+                <tr key={r.route}>
+                  <td>{r.route}</td>
+                  <td className={`num ${r.perMinute >= 6 ? 'dn' : ''}`}>{r.perMinute}</td>
+                  <td className="num muted">{r.calls}</td>
+                  <td className={`num ${r.avgMs >= 2000 ? 'dn' : ''}`}>{r.avgMs >= 1000 ? `${(r.avgMs / 1000).toFixed(1)} s` : `${r.avgMs} ms`}</td>
+                  <td className="num muted">{r.maxMs >= 1000 ? `${(r.maxMs / 1000).toFixed(1)} s` : `${r.maxMs} ms`}</td>
+                  <td className="num">{r.totalSeconds} s</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {p && <p className="small-note muted">{p.total.toLocaleString('en-IN')} requests in the last {p.windowMinutes} minutes.</p>}
+    </section>
+  );
 }
 
 /** What the live data engine is doing behind the screens: the ticker, what it follows, what is served from ticks instead of Kite, and a check against Kite. */
@@ -128,6 +166,8 @@ export function Engine() {
               <Stat label="Failures" value={String(s.pulse?.failures ?? 0)} tone={s.pulse?.failures ? 'warn' : ''} sub={s.pulse?.lastError ?? undefined} />
             </div>
           </section>
+
+          <Busiest />
 
           <section className="card">
             <div className="card-head"><h2>Ticks instead of Kite</h2><Info text="Reads of today's 5-minute candles that were answered from tick-built series (no Kite call), against reads that had to go to Kite, and why." /></div>

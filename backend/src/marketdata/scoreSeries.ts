@@ -34,13 +34,26 @@ export function slots(mcx: boolean, limit: string | null): string[] {
  */
 export class ScoreSeriesService {
   private mem = new Map<string, Map<string, ScorePoint>>();
+  private inflight = new Map<string, Promise<ScorePoint[]>>();
   constructor(private readonly d: ScoreSeriesDeps) {}
 
   invalidate(): void {
     this.mem.clear();
   }
 
-  async load(req: Req): Promise<ScorePoint[]> {
+  /** identical requests that arrive while one is being computed share its result */
+  load(req: Req): Promise<ScorePoint[]> {
+    const k = `${req.name}|${req.day}|${req.asOf ?? ''}`;
+    const run = this.inflight.get(k);
+    if (run) return run;
+    const p = this.compute(req);
+    const done = (): void => void this.inflight.delete(k);
+    this.inflight.set(k, p);
+    p.then(done, done);
+    return p;
+  }
+
+  private async compute(req: Req): Promise<ScorePoint[]> {
     const nowMs = (this.d.now ?? Date.now)();
     const today = new Date(nowMs + 19800000).toISOString().slice(0, 10);
     const nowHm = new Date(nowMs + 19800000).toISOString().slice(11, 16);
@@ -58,7 +71,7 @@ export class ScoreSeriesService {
     const todo = want.filter((t) => !have.has(t) || (req.day === today && !req.asOf && t === want[want.length - 1]));
     let i = 0;
     await Promise.all(
-      Array.from({ length: Math.min(2, todo.length) }, async () => {
+      Array.from({ length: Math.min(3, todo.length) }, async () => {
         while (i < todo.length) {
           const t = todo[i++]!;
           try {

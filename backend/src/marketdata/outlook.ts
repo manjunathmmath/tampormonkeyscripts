@@ -75,7 +75,22 @@ export class OutlookService {
     return i ? { ...i.sr, name: req.name, day: req.day, asOf: req.asOf ?? null } : null;
   }
 
-  async plan(req: Req, forceDir?: number): Promise<OutlookView | { ok: false; why: string }> {
+  private readonly shared = new Map<string, { at: number; p: Promise<OutlookView | { ok: false; why: string }> }>();
+
+  /** the same plan asked for again within 15 seconds (several panels on one screen) is computed once */
+  plan(req: Req, forceDir?: number): Promise<OutlookView | { ok: false; why: string }> {
+    const k = `${req.name}|${req.day}|${req.asOf ?? ''}|${forceDir ?? ''}`;
+    const nowMs = (this.d.now ?? Date.now)();
+    const hit = this.shared.get(k);
+    if (hit && nowMs - hit.at < 15_000) return hit.p;
+    const p = this.compute(req, forceDir);
+    this.shared.set(k, { at: nowMs, p });
+    p.catch(() => this.shared.delete(k));
+    if (this.shared.size > 200) for (const [key, v] of this.shared) if (nowMs - v.at > 15_000) this.shared.delete(key);
+    return p;
+  }
+
+  private async compute(req: Req, forceDir?: number): Promise<OutlookView | { ok: false; why: string }> {
     const i = await this.inputs(req);
     if (!i) return { ok: false, why: `Waiting for ${req.name} price and OI data.` };
     const cn = await this.d.consensus.load(req);

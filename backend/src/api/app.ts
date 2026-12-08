@@ -1,3 +1,4 @@
+import { RequestStats } from '../system/perf.js';
 import type { InsightService } from '../marketdata/insights.js';
 import type { DailyViewService } from '../marketdata/dailyView.js';
 import type { EntryOddsService } from '../marketdata/entryOdds.js';
@@ -331,6 +332,17 @@ export function buildApp(d: AppDeps): FastifyInstance {
     }
     if (!requests.hit(ip)) return reply.code(429).header('Retry-After', '30').send({ error: 'rate_limited' });
   });
+
+  // how long each route takes, for the Engine screen; a slow answer is also logged
+  const perf = new RequestStats();
+  app.addHook('onResponse', async (req, reply) => {
+    const path = req.url.split('?')[0] ?? '';
+    if (!isApiPath(path) || path === '/stream' || path === '/system/perf') return;
+    const ms = reply.getResponseTime();
+    perf.record(`${req.method} ${req.routeOptions?.url ?? path}`, ms);
+    if (ms > 8000) d.logger.warn({ route: path, ms: Math.round(ms), q: req.url.split('?')[1]?.slice(0, 120) }, 'slow request');
+  });
+  app.get('/system/perf', async () => perf.snapshot());
 
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff').header('Referrer-Policy', 'no-referrer').header('X-Frame-Options', 'DENY').header('Cross-Origin-Resource-Policy', 'same-origin');

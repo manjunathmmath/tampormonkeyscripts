@@ -1,3 +1,4 @@
+import { SideStrength } from './SideStrength';
 import { useEffect, useState } from 'react';
 import { api, type ConsensusResult } from '../api';
 import { dayFor, nfi } from '../lib/format';
@@ -41,6 +42,7 @@ export function TodaySummary({ name, withAnswer = true }: { name: string; withAn
   return (
     <section className="today-sum" aria-label="Summary">
       <p><b className={`call ${/LONG/.test(call) ? 'up' : /SHORT/.test(call) ? 'dn' : 'flat'}`}>{call || '…'}</b>{cons && <span className="muted"> {cons.agree} of {cons.voting} groups agree</span>}</p>
+      <SideStrength cons={cons} />
       {withAnswer && <p className={answer ? `ts-answer ${answer.tone}` : 'ts-answer'}><b>Entry now:</b> {answer ? `${answer.title}. ${answer.text}` : 'no plan to judge'}</p>}
       <p>
         <b>Today:</b>{' '}

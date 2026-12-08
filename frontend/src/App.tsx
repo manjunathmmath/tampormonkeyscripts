@@ -39,6 +39,7 @@ import { TradeShorts } from './pages/TradeShorts';
 import { RefreshControls, RefreshProvider } from './lib/refresh';
 import { SettingsWarnPill } from './components/SettingsWarnPill';
 import { AlertBanner } from './components/AlertBanner';
+import { RulesReminder } from './components/RulesReminder';
 import { ProgressStrip } from './components/ProgressStrip';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { usePoll, useOnline, useRoute, useTheme } from './lib/hooks';
@@ -246,6 +247,7 @@ export function App() {
           </button>
         </div>
       </header>
+      <RulesReminder />
 
       <nav className="nav" aria-label="Main">
         {NAV.flatMap((n, i) => [

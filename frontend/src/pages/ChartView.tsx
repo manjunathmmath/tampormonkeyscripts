@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type ScanState } from '../api';
 import { asOfQuery, nf, tradingDayNow } from '../lib/format';
 import { useRefresh } from '../lib/refresh';
-import { ChartPage, LAYERS_KEY, LAYER_DEFS, type Layers } from './ChartPage';
+import { ChartPage, LAYERS_KEY, LAYER_DEFS, LAYER_GROUPS, type Layers } from './ChartPage';
 import { FocusBody } from './Focus';
 import { OutlookCard, SignalsCard, SupportResistanceCard } from './DashboardPanels';
 import { Card, Loading, useLive } from './DashboardPanels';
@@ -386,7 +386,12 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
           <button type="button" className={`ibtn ibtn-count${layerMenu ? ' on' : ''}`} onClick={() => setLayerMenu(!layerMenu)} aria-expanded={layerMenu} title="Layers on the chart" aria-label="Layers on the chart"><Icon name="sliders" size={18} /><b>{LAYER_DEFS.filter(([k]) => layers[k]).length}</b></button>
           {layerMenu && (
             <div className="cv-menu" role="menu">
-              {LAYER_DEFS.map(([k, l]) => <label key={k}><input type="checkbox" checked={layers[k]} onChange={() => setLay({ ...layers, [k]: !layers[k] })} /> {l}</label>)}
+              {LAYER_GROUPS.map((g) => (
+                <div key={g.title} className="cv-menu-group">
+                  <h6>{g.title}</h6>
+                  {g.keys.map((k) => <label key={k}><input type="checkbox" checked={layers[k]} onChange={() => setLay({ ...layers, [k]: !layers[k] })} /> {LAYER_DEFS.find((d) => d[0] === k)![1]}</label>)}
+                </div>
+              ))}
             </div>
           )}
         </div>

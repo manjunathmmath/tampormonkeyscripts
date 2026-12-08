@@ -1,3 +1,5 @@
+import { planOver, ZONE_SHARE } from '../lib/entryCheck';
+import { SideStrength } from '../components/SideStrength';
 import { InstrumentPicker } from '../components/InstrumentPicker';
 import { Stamp } from '../components/Stamp';
 import { Info } from '../components/Info';
@@ -62,6 +64,8 @@ interface PlanLite {
   stop: number;
   t1: { price: number } | null;
   t2: { price: number } | null;
+  /** when the server first held this plan today (ms), live day only */
+  held?: { since: number } | null;
 }
 interface ZoneLite {
   price: number;
@@ -91,6 +95,12 @@ const LAYER_DEFS = [
 type Layers = Record<(typeof LAYER_DEFS)[number][0], boolean>;
 export type { Layers };
 export { LAYER_DEFS };
+/** the layers by importance, for the menu: what a trade needs first, then the helpers, then the extras */
+export const LAYER_GROUPS: { title: string; keys: (typeof LAYER_DEFS)[number][0][] }[] = [
+  { title: 'Essential', keys: ['trade', 'levels', 'zones', 'dead'] },
+  { title: 'Useful', keys: ['walls', 'range', 'prob', 'score'] },
+  { title: 'Extra', keys: ['flow', 'fut', 'events', 'futpanel'] },
+];
 export const LAYERS_KEY = 'groot.cv.layers';
 function readLayers(): Layers {
   const all: Layers = { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, fut: true, score: true, events: false, futpanel: false };
@@ -383,6 +393,8 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       return n;
     });
   const pctOf = (k: string): string => (layers.prob && lp && lp[k] != null ? ` ${lp[k]}%` : '');
+  // while the call is WAIT the plan is only a what-if, so its lines and boxes are drawn grey
+  const idle = !!(cons && /^WAIT/.test(cons.outcome));
   const extra = useMemo<ExtraLine[]>(() => {
     const out: ExtraLine[] = [];
     if (oi && layers.walls) {
@@ -402,18 +414,18 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       out.push({ price: t.prevPrice, title: 'Prev close', color: css('--muted'), dashed: true });
     }
     if (plan && layers.trade) {
-      const c = plan.long ? css('--up') : css('--dn');
-      out.push({ price: plan.entryPx, title: plan.long ? 'Entry (long)' : 'Entry (short)', color: c });
-      out.push({ price: plan.stop, title: 'Stop', color: css('--dn'), dashed: true });
-      if (plan.t1) out.push({ price: plan.t1.price, title: 'T1', color: css('--up'), dashed: true });
-      if (plan.t2) out.push({ price: plan.t2.price, title: 'T2', color: css('--up'), dashed: true });
+      const c = idle ? css('--muted') : plan.long ? css('--up') : css('--dn');
+      out.push({ price: plan.entryPx, title: `ENTRY ${nfi(plan.entryPx)}`, color: c });
+      out.push({ price: plan.stop, title: `EXIT ${nfi(plan.stop)}`, color: idle ? css('--muted') : css('--dn'), dashed: true });
+      if (plan.t1) out.push({ price: plan.t1.price, title: `TARGET 1 ${nfi(plan.t1.price)}`, color: idle ? css('--muted') : css('--up'), dashed: true });
+      if (plan.t2) out.push({ price: plan.t2.price, title: `TARGET 2 ${nfi(plan.t2.price)}`, color: idle ? css('--muted') : css('--up'), dashed: true });
     }
     if (layers.zones) {
       // the strongest zones only (strength 3 or more), so the chart stays readable
       for (const z of zones) if (z.strength >= 3) out.push({ price: z.price, title: `Zone ${'●'.repeat(Math.min(5, Math.round(z.strength)))}`, color: css('--accent'), dashed: true });
     }
     return out;
-  }, [oi, cons, plan, zones, lp, layers.prob, layers.walls, layers.dead, layers.range, layers.trade, layers.zones, dark]);
+  }, [oi, cons, plan, zones, lp, layers.prob, layers.walls, layers.dead, layers.range, layers.trade, layers.zones, dark, idle]);
 
   // OI flow drawn on the chart: the change in call OI (red) and put OI (green) at each strike today, growing left from the price axis
   useEffect(() => {
@@ -461,7 +473,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       });
     };
     draw();
-    const t = window.setInterval(draw, 300); // follows pan, zoom and rescaling of the price axis
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 300); // follows pan, zoom and rescaling of the price axis
     return () => window.clearInterval(t);
   }, [oi, layers.flow, dark]);
 
@@ -519,7 +531,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       }
     };
     draw();
-    const t = window.setInterval(draw, 300);
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 300);
     return () => window.clearInterval(t);
   }, [fut, layers.fut, day, dark]);
 
@@ -552,7 +564,15 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       const pts = layers.score ? sc : [];
       const xs = pts.map((p) => c.timeScale().timeToCoordinate(toTime(`${day}T${p.t}:00+0530`)));
       const ys = plan && layers.trade ? [plan.entryPx, plan.stop, plan.t1?.price, plan.t2?.price].map((v) => (v == null ? null : cs.priceToCoordinate(v))) : [];
-      const key = `${w}|${h}|${host.offsetTop}|${Math.round(lbWidth.current)}|${pts.length}|${xs.map((x) => (x == null ? 'n' : Math.round(x))).join(',')}|${ys.map((y) => (y == null ? 'n' : Math.round(y))).join(',')}|${dark}`;
+      // the moment the plan was first made today, as a vertical line (live day only)
+      let xp: number | null = null;
+      let hm = '';
+      if (plan?.held?.since && layers.trade) {
+        const m = Math.floor(((plan.held.since + 19800000) % 86400000) / 300000) * 5;
+        hm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        xp = c.timeScale().timeToCoordinate(toTime(`${day}T${hm}:00+0530`));
+      }
+      const key = `${xp == null ? 'n' : Math.round(xp)}|${w}|${h}|${host.offsetTop}|${Math.round(lbWidth.current)}|${pts.length}|${xs.map((x) => (x == null ? 'n' : Math.round(x))).join(',')}|${ys.map((y) => (y == null ? 'n' : Math.round(y))).join(',')}|${dark}`;
       if (key === lastKey) return;
       lastKey = key;
       const g = size(sCv, 36);
@@ -572,6 +592,20 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         });
       }
       const r = size(rCv, h);
+      if (r && xp != null && xp > 0 && xp < w) {
+        r.save();
+        r.setLineDash([4, 4]);
+        r.strokeStyle = css('--muted');
+        r.lineWidth = 1;
+        r.beginPath();
+        r.moveTo(Math.round(xp) + 0.5, 0);
+        r.lineTo(Math.round(xp) + 0.5, h);
+        r.stroke();
+        r.restore();
+        r.font = '600 10px system-ui, sans-serif';
+        r.fillStyle = css('--muted');
+        r.fillText(`plan made ${hm}`, Math.min(w - 60, Math.round(xp) + 4), 12);
+      }
       if (r && plan && ys[0] != null && ys[1] != null) {
         const [e, st, t1, t2] = ys as (number | null)[];
         const axisW = chart.current?.priceScale('right').width() ?? 0;
@@ -587,15 +621,15 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
           r.fillText(label, x0 + 6, Math.min(a, b) + 12);
         };
         const risk = Math.abs(plan.entryPx - plan.stop) || 1;
-        box(e!, st!, css('--dn'), 'Risk');
-        if (t1 != null && plan.t1) box(e!, t1, css('--up'), `T1 ${(Math.abs(plan.t1.price - plan.entryPx) / risk).toFixed(1)}R`);
-        if (t2 != null && plan.t2) box(t1 ?? e!, t2, css('--up'), `T2 ${(Math.abs(plan.t2.price - plan.entryPx) / risk).toFixed(1)}R`);
+        box(e!, st!, idle ? css('--muted') : css('--dn'), 'Risk');
+        if (t1 != null && plan.t1) box(e!, t1, idle ? css('--muted') : css('--up'), `T1 ${(Math.abs(plan.t1.price - plan.entryPx) / risk).toFixed(1)}R`);
+        if (t2 != null && plan.t2) box(t1 ?? e!, t2, idle ? css('--muted') : css('--up'), `T2 ${(Math.abs(plan.t2.price - plan.entryPx) / risk).toFixed(1)}R`);
       }
     };
     draw();
-    const t = window.setInterval(draw, 300);
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 300);
     return () => window.clearInterval(t);
-  }, [sc, plan, layers.score, layers.trade, day, dark]);
+  }, [sc, plan, layers.score, layers.trade, day, dark, idle]);
 
   // seconds to the next 5-minute candle while the market is open
   useEffect(() => {
@@ -632,7 +666,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       const lastY = lastClose.current ? cs.priceToCoordinate(lastClose.current) : null;
       const cap = h < 420 ? 7 : 11;
       if (lastY != null && items.length > cap) {
-        const must = new Set(['Stop', 'T1', 'T2', 'Entry (short)', 'Entry (long)']);
+        const must = { has: (t: string) => /^(ENTRY|EXIT|TARGET) /.test(t) };
         const rest = items.filter((i) => !must.has(i.title)).sort((a, b) => Math.abs(a.y - lastY) - Math.abs(b.y - lastY));
         const room = Math.max(3, cap - items.filter((i) => must.has(i.title)).length);
         const keep = new Set(rest.slice(0, room));
@@ -685,7 +719,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       });
     };
     draw();
-    const t = window.setInterval(draw, 300);
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 300);
     return () => window.clearInterval(t);
   }, [lbVer, dark]);
 
@@ -731,8 +765,8 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     // the price from which the first target is worth 1.5 times the risk
     if (plan?.t1) {
       const at = (plan.t1.price + 1.5 * plan.stop) / 2.5;
-      lines.current.push(cs.createPriceLine({ price: at, color: css('--accent'), lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: '' }));
-      labels.current.push({ price: at, title: '1.5R from here', color: css('--accent') });
+      lines.current.push(cs.createPriceLine({ price: at, color: idle ? css('--muted') : css('--accent'), lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: '' }));
+      labels.current.push({ price: at, title: '1.5R from here', color: idle ? css('--muted') : css('--accent') });
     }
     setLbVer((n) => n + 1);
     if (!scanItem || !layers.levels) return;
@@ -747,7 +781,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     add(scanItem.bso, `BSO${pctOf('pBSO')}`, css('--dn'), LineStyle.Dashed);
     add(scanItem.bst, `BST${pctOf('pBST')}`, css('--dn'), LineStyle.Solid);
     setLbVer((n) => n + 1);
-  }, [scanItem, dark, candles.length, extra, layers.levels, lp, layers.prob, plan?.stop, plan?.t1?.price]);
+  }, [scanItem, dark, candles.length, extra, layers.levels, lp, layers.prob, plan?.stop, plan?.t1?.price, idle]);
 
   const dayCandles = candles.filter((k) => k[0].slice(0, 10) === day);
   // the market-wide no-trade guard, for NSE names only
@@ -760,9 +794,14 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   const pct = chg != null && ref ? (chg / ref) * 100 : null;
 
   // the daily-chart view sits at the end of the plan line: the header has no room for it with several charts side by side
+  const stageWord = (v: string): string => {
+    const m = /stage ?([1-4])/i.exec(v);
+    const n = m ? Number(m[1]) : /basing/i.test(v) ? 1 : /topping/i.test(v) ? 3 : 0;
+    return n ? `Stage ${n} ${['', 'basing', 'advancing', 'topping', 'declining'][n]}` : '';
+  };
   const dailyChip = daily?.name === sym && daily.trend ? (
     <button type="button" className={`daily-chip ${daily.trend.dir > 0 ? 'up' : daily.trend.dir < 0 ? 'dn' : ''}`} onClick={() => setDailyOpen(!dailyOpen)} aria-expanded={dailyOpen} title={`Positional view from daily candles at the close of ${daily.asOf}: ${daily.trend.verdict}${daily.trend.timing ? ` · ${daily.trend.timing}` : ''}. Tap for its levels.`}>
-      Daily: {daily.trend.verdict.replace(/\s*\(.*\)\s*/, '')}{daily.trend.conviction != null ? ` ${daily.trend.conviction}%` : ''}
+      Daily: {daily.trend.verdict.replace(/\s*\(.*\)\s*/, '')}{daily.trend.conviction != null ? ` ${daily.trend.conviction}%` : ''}{stageWord(daily.trend.verdict) ? ` · ${stageWord(daily.trend.verdict)}` : ''}
     </button>
   ) : null;
 
@@ -779,6 +818,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         </div>
         <div className="cv-chips">
           {cons && <span className={`call ${cons.outcome.includes('LONG') ? 'up' : cons.outcome.includes('SHORT') ? 'dn' : 'flat'}`}>{cons.outcome}</span>}
+          <SideStrength cons={cons} compact />
           {cons && <span className={`num score-chip ${tone(cons.score.score.total)}`}>score {signed(cons.score.score.total, 2)}</span>}
           {cons?.deadZoneBand && !cons.deadZoneBand.broken && !/dead zone/i.test(cons.outcome) && <span className="chip-dz">dead zone</span>}
           {!plan && <span className="chip-noplan" title="A plan needs the option chain and a clear direction. It appears here and on the chart when ready.">no plan yet</span>}
@@ -800,14 +840,23 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       )}
 
       {(plan || embedded || dailyChip) && (
-      <div className={`plan-line ${plan ? (plan.long ? 'up' : 'dn') : dailyChip ? 'none' : 'none level'}`}>
+      <div className={`plan-line ${plan ? (plan.long ? 'up' : 'dn') : dailyChip ? 'none' : 'none level'}${plan && cons && /^WAIT/.test(cons.outcome) ? ' idle' : ''}`}>
         {plan ? (
           <>
-            <b>{plan.long ? 'LONG' : 'SHORT'} plan</b>
+            <b>{plan.long ? 'LONG' : 'SHORT'} plan{cons && /^WAIT/.test(cons.outcome) ? ' (not active: the call is WAIT)' : ''}</b>
+            {plan.held?.since ? <span className="muted" title="The time this plan was first made today. It stays fixed until the direction flips or price reaches its stop or first target.">made {new Date(plan.held.since + 19800000).toISOString().slice(11, 16)}</span> : null}
+            {px != null && (() => {
+              const over = planOver({ long: plan.long, price: px, stop: plan.stop, t1: plan.t1?.price ?? null });
+              const dir = plan.long ? 1 : -1;
+              const away = (px - plan.entryPx) * dir;
+              const zone = Math.abs(plan.entryPx - plan.stop) * ZONE_SHARE;
+              const text = over || (away > zone ? `waiting: price must come ${plan.long ? 'down' : 'up'} to ${nfi(plan.entryPx)} (${nfi(away)} away)` : 'price is in the entry zone');
+              return <span className={over ? 'dn' : 'muted'} title="Where price is against this plan now. The plan is finished only at its stop or target 1.">{text}</span>;
+            })()}
             <span>Entry <b className="num">{nfi(plan.entryPx)}</b></span>
-            <span>Stop <b className="num">{nfi(plan.stop)}</b></span>
-            {plan.t1 && <span>T1 <b className="num">{nfi(plan.t1.price)}</b></span>}
-            {plan.t2 && <span>T2 <b className="num">{nfi(plan.t2.price)}</b></span>}
+            <span>Exit (stop) <b className="num">{nfi(plan.stop)}</b></span>
+            {plan.t1 && <span>Target 1 <b className="num">{nfi(plan.t1.price)}</b></span>}
+            {plan.t2 && <span>Target 2 <b className="num">{nfi(plan.t2.price)}</b></span>}
             {plan.t1 && plan.entryPx !== plan.stop && <span className="muted">R:R {(Math.abs(plan.t1.price - plan.entryPx) / Math.abs(plan.entryPx - plan.stop)).toFixed(1)}</span>}
           </>
         ) : (
@@ -853,10 +902,15 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
 
       {!layersIn && (
       <div className="layer-chips" role="group" aria-label="Show on the chart">
-        {LAYER_DEFS.map(([k, label]) => (
-          <button key={k} className={layers[k] ? 'on' : ''} aria-pressed={layers[k]} onClick={() => toggleLayer(k)}>
-            {label}
-          </button>
+        {LAYER_GROUPS.map((g) => (
+          <span key={g.title} className="layer-group" role="group" aria-label={g.title}>
+            <small>{g.title}</small>
+            {g.keys.map((k) => (
+              <button key={k} className={layers[k] ? 'on' : ''} aria-pressed={layers[k]} onClick={() => toggleLayer(k)}>
+                {LAYER_DEFS.find((d) => d[0] === k)![1]}
+              </button>
+            ))}
+          </span>
         ))}
       </div>
       )}

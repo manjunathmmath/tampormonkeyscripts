@@ -1,3 +1,4 @@
+import { SideStrength } from '../components/SideStrength';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, history, universe, type ConsensusResult } from '../api';
 import { Icon } from '../components/Icon';
@@ -110,6 +111,7 @@ function PlanCard({ c, busy, again }: { c: CardData; busy: boolean; again: () =>
             <b className={plan.long ? 'up' : 'dn'}>{o!.forced ? 'LEAN' : 'PLAN'}: {plan.long ? 'LONG' : 'SHORT'}</b>
             <span className={`ol-badge r${o!.rank}`} title="How well the signal groups agree, not the chance of winning">{['', 'LOW', 'MEDIUM', 'HIGH'][o!.rank]}</span>
           </div>
+          <SideStrength cons={r.cons} />
           <PlanBox plan={plan} spot={c.price} />
           <p className="plb-r num" title="Gain to target 1 for each 1 risked to the stop">
             At entry <b>{atEntry != null ? `${atEntry.toFixed(1)}R` : '—'}</b> · now <b className={now != null && now >= 1.5 ? 'up' : 'dn'}>{now != null ? `${now.toFixed(1)}R` : 'no trade'}</b>

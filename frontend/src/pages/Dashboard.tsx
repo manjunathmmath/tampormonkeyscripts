@@ -1,3 +1,4 @@
+import { SideStrength } from '../components/SideStrength';
 import { useState, type ReactNode } from 'react';
 import { NextEvent } from './News';
 import { ProBoard } from './ProBoard';
@@ -79,6 +80,7 @@ function SummaryPanel({ c }: { c: Cons }) {
       <p className="muted">
         score <b className={`num ${tone(c.score.score.total)}`}>{signed(c.score.score.total, 2)}</b> · {c.agree} of {c.voting} signal groups agree{c.thin ? ' (thin)' : ''}
       </p>
+      <SideStrength cons={c} />
       {c.deadZoneBand && !c.deadZoneBand.broken && <p className="muted small-note">Dead zone: {c.deadZoneBand.text}</p>}
     </Panel>
   );
@@ -87,6 +89,7 @@ function SummaryPanel({ c }: { c: Cons }) {
 function ConsensusPanel({ c }: { c: Cons }) {
   return (
     <Panel title="Master consensus" sub={`net ${signed(c.net, 2)}`}>
+      <SideStrength cons={c} />
       <DivBars
         dec={1}
         max={3}

@@ -1,3 +1,4 @@
+import { SideStrength } from '../components/SideStrength';
 import { useState } from 'react';
 import { api, history, universe, type ConsensusResult } from '../api';
 import { Sparkline } from '../components/Sparkline';
@@ -75,6 +76,7 @@ export function Instrument({ name, line, extra }: { name: string; line?: Line; e
       {!c ? <Loading what="the call" err={err} /> : (
         <>
           <div className="nb-call"><span className={`call big ${t}`}>{call}</span><small>{c.agree} of {c.voting} signal groups agree</small></div>
+          <SideStrength cons={c} />
           {why && (why.up || why.dn) && (
             <p className="nb-why">{why.up && <><b className="up">Up:</b> {why.up}. </>}{why.dn && <><b className="dn">Down:</b> {why.dn}.</>}</p>
           )}

@@ -1,4 +1,5 @@
 import { Progress } from './progress.js';
+import { runBackground } from '../kite/rateLimiter.js';
 import type { Candle } from '../kite/client.js';
 import type { InstrumentBook } from '../instruments/book.js';
 import { foStockSymbols } from '../instruments/universe.js';
@@ -77,6 +78,9 @@ async function pool<T, R>(items: T[], n: number, f: (x: T) => Promise<R>, onDone
   return out;
 }
 
+/** how old the last live result may be and still be shown while a new one is built */
+export const STALE_MS = 10 * 60_000;
+
 const hm = (c: Candle): string => String(c[0]).slice(11, 16);
 
 /**
@@ -87,11 +91,15 @@ const hm = (c: Candle): string => String(c[0]).slice(11, 16);
 export class MarketService {
   private readonly seeded = new Set<number>();
   private readonly prevDay = new Map<string, Candle | undefined>();
-  private cache = new Map<string, { slot: string; v: MarketResult; z: number }>();
+  private cache = new Map<string, { slot: string; v: MarketResult; z: number; at: number; stale?: boolean }>();
 
-  /** forget the per-slot results (an on-demand refresh); the previous-day figures never change and stay */
-  invalidate(): void {
-    this.cache.clear();
+  /**
+   * Forget the per-slot results (an on-demand refresh); the previous-day figures never change and stay.
+   * `soft`: keep the last result for screens to use while a new one is built (see `load`), instead of making every screen wait for the rebuild.
+   */
+  invalidate(soft = false): void {
+    if (!soft) this.cache.clear();
+    else for (const h of this.cache.values()) h.stale = true;
   }
   private inflight = new Map<string, Promise<MarketResult>>();
   constructor(private readonly d: MarketDeps) {}
@@ -145,7 +153,26 @@ export class MarketService {
     const hit = this.cache.get(key);
     // a read made before the 9:15 scan existed has empty 9:15 counts: it is recomputed once the scan is there
     const zonesNow = Object.keys(this.d.zones(req.day)).length;
-    if (hit && hit.slot === slot && (hit.z > 0 || zonesNow === 0)) return hit.v;
+    const usable = !!hit && (hit.z > 0 || zonesNow === 0);
+    if (hit && usable && hit.slot === slot && !hit.stale) return hit.v;
+    // a live day whose last result is marked for rebuilding (`invalidate(true)`, the minute-by-minute recompute): answer from it now and rebuild behind the request, so a screen
+    // never waits the minute or more that the rebuild takes. Too old to trust (STALE_MS) and it waits like a first read.
+    if (hit && usable && live && hit.stale && nowMs - hit.at < STALE_MS) {
+      if (!this.inflight.has(key)) void runBackground(() => this.begin(req, live, key, slot)).catch(() => undefined);
+      return hit.v;
+    }
+    return this.begin(req, live, key, slot);
+  }
+
+  /** Builds a fresh result and waits for it (the live recompute uses this: it must not be answered from the old one). Joins a rebuild already running. */
+  refreshNow(req: { day: string; asOf?: string }): Promise<MarketResult> {
+    const nowMs = (this.d.now ?? Date.now)();
+    const live = !req.asOf && req.day === new Date(nowMs + 19800000).toISOString().slice(0, 10);
+    const key = `${req.day}|${req.asOf ?? ''}`;
+    return this.begin(req, live, key, live ? this.slotOf(nowMs) : 'final');
+  }
+
+  private begin(req: { day: string; asOf?: string }, live: boolean, key: string, slot: string): Promise<MarketResult> {
     const running = this.inflight.get(key);
     if (running) return running;
     const pk = `market|${key}`;
@@ -154,7 +181,7 @@ export class MarketService {
       (v) => {
         // a read that could not load most stocks (a lapsed login, the rate limit) is not kept: the next request tries again instead of showing zeros until a refresh
         const failed = v.coverage.adUniverse > 0 && v.coverage.adStocks < v.coverage.adUniverse * 0.5;
-        if (!failed) this.cache.set(key, { slot, v, z: Object.keys(this.d.zones(req.day)).length });
+        if (!failed) this.cache.set(key, { slot, v, z: Object.keys(this.d.zones(req.day)).length, at: (this.d.now ?? Date.now)() });
         this.d.progress?.end(pk);
         return v;
       },
@@ -164,11 +191,9 @@ export class MarketService {
       },
     );
     this.inflight.set(key, p);
-    try {
-      return await p;
-    } finally {
-      this.inflight.delete(key);
-    }
+    const done = (): void => void this.inflight.delete(key);
+    p.then(done, done);
+    return p;
   }
 
   private async compute(req: { day: string; asOf?: string }, live: boolean, pk = ''): Promise<MarketResult> {

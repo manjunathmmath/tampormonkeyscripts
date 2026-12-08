@@ -52,3 +52,49 @@ describe('market service', () => {
     expect(r.parts.ad.all).toBe(0);
   });
 });
+
+describe('market service: a screen does not wait for a rebuild', () => {
+  const NOW = Date.parse(`${D}T10:30:00+05:30`);
+  it('answers from the last result while a new one is built, and the rebuild replaces it', async () => {
+    let t = NOW;
+    let gate: (() => void) | null = null;
+    let hold = false;
+    let total = 2;
+    const svc = new MarketService({
+      now: () => t,
+      history: {
+        candles: async (q) => {
+          if (hold) await new Promise<void>((r) => (gate = r));
+          if (q.token === 1) return [c('09:15', 100, 101, 99, 100), c('09:20', 100, 106, 100, 105)] as never;
+          if (q.token === 501 && q.interval === 'day') return [c('00:00', 100, 102, 98, 100, 90000, 2000000)] as never;
+          return [c('09:15', 100, 101, 99, 100.5, 5000, 2100000)] as never;
+        },
+      },
+      book: () => book,
+      tokens: () => ({ AAA: 1, 'NIFTY 50': 1 }),
+      strikeDiffs: () => ({ AAA: '2,2' }),
+      zones: () => ({ AAA: 'AST' }),
+      weights: () => null,
+      score: { load: async () => scoreOf(total) },
+    });
+    const day = '2026-11-20';
+    const first = await svc.load({ day });
+    svc.invalidate(true);
+    hold = true;
+    t = NOW + 60_000;
+    total = 9;
+    const quick = await Promise.race([svc.load({ day }), new Promise<'waited'>((r) => setTimeout(() => r('waited'), 300))]);
+    expect(quick).not.toBe('waited');
+    expect(quick).toBe(first);
+    const fresh = svc.refreshNow({ day });
+    hold = false;
+    (gate as (() => void) | null)?.();
+    for (let i = 0; i < 20; i++) {
+      (gate as (() => void) | null)?.();
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const rebuilt = await fresh;
+    expect(rebuilt).not.toBe(first);
+    expect(await svc.load({ day })).toBe(rebuilt);
+  });
+});

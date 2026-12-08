@@ -25,3 +25,17 @@ describe('plan targets', () => {
     expect(next.entryPx).toBe(200);
   });
 });
+
+describe('smallest stop in the first minutes', () => {
+  const zone = (price: number, strength: number) => ({ price, strength, items: [], loP: price, hiP: price, n: 1, dist: 0, hasWall: false });
+  const run = (originalTargets: boolean) => outlook({
+    name: 'X', sr: { spot: 2915, zones: [zone(2925, 3), zone(2885, 3)] } as never, consensus: { net: -1, voting: 3, thin: false }, lx: null, isIndex: false,
+    candles: [['2026-11-20T09:15:00+0530', 2945, 2946, 2912, 2915, 1]], originalTargets,
+  });
+
+  it('uses the opening candle when it is the only one', () => {
+    expect(run(false).plan!.risk).toBe(34);
+    expect(run(false).plan!.widened).toBe(true);
+    expect(run(true).plan!.risk).toBeLessThan(10);
+  });
+});

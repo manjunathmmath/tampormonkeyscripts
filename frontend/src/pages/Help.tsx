@@ -33,6 +33,54 @@ const TOPICS: Topic[] = [
     ],
     words: 'safe orders disclaimer risk advice',
   },
+  // ───────── trading rules
+  {
+    id: 'rules-never', group: 'Trading rules', title: 'The two rules that are never broken',
+    lead: 'No expiry-day options. Never carry a position overnight.',
+    body: [
+      '1. No expiry-day options: if today is the expiry day of an index, do not trade that index\'s options. The Expiries screen lists the days, and a reminder shows at the bottom of the screen on an expiry day.',
+      '2. Never carry a position overnight: close everything before the market closes (NSE 15:30, commodities before their evening close). A reminder shows from 15:00, and from 23:00 for commodities.',
+    ],
+    words: 'rules rulebook expiry overnight reminder never',
+  },
+  {
+    id: 'rules-enter', group: 'Trading rules', title: 'Before I enter',
+    lead: 'The call says GO LONG or GO SHORT, the gates are not red, and the plan pays at least 1.5 times the risk.',
+    body: [
+      '3. The call must say GO LONG or GO SHORT. WAIT, WAIT: Dead Zone and NO TRADE mean no entry. A plan drawn in grey is only a what-if.',
+      '4. The Trade Focus gates show no red (today tradeable, direction, entry and timing, risk, exit).',
+      '5. Price is not inside the dead zone: wait for a completed 5-minute candle to close outside it.',
+      '6. There is a plan with an entry, an exit (stop) and a target. No plan, no trade.',
+      '7. Reward to target 1 is at least 1.5 times the risk. Beyond the blue "1.5R from here" line the trade is chasing: skip it or wait for a pullback.',
+      '8. NIFTY and BANK NIFTY agree. If they point opposite ways, trade neither.',
+      '9. No HIGH-impact event is close: check News and Upcoming, and stand aside around it for the time you decide.',
+      '10. Trade with the stage: check the stage on the chart (Daily chip). Longs only in Stage 2 (advancing), shorts only in Stage 4 (declining); in Stage 1 (basing) or Stage 3 (topping) do not open a new trade. It only picks the side. It does not replace the call, plan or checks above, and it does not change the no-overnight rule.',
+    ],
+    words: 'rules entry before checklist call plan 1.5r dead zone gates',
+  },
+  {
+    id: 'rules-risk', group: 'Trading rules', title: 'Size and risk',
+    lead: 'Your own limits: risk per trade, maximum loss for the day, maximum trades.',
+    body: [
+      '11. Risk per trade is a fixed share of your capital (Settings: Account capital and Risk % per trade). The lots shown are that arithmetic only.',
+      '12. Set the stop the moment you enter and never move it further away.',
+      '13. Decide a maximum loss for the day and stop for the day when it is reached.',
+      '14. Decide a maximum number of trades a day, and a wait after a loss.',
+      'The app cannot choose these numbers for you. The full rulebook in the docs folder (trading-rulebook.md) has blanks to fill in.',
+    ],
+    words: 'rules risk size stop max loss trades lots capital',
+  },
+  {
+    id: 'rules-in', group: 'Trading rules', title: 'In a trade, and after it',
+    lead: 'Exit when the exit gate turns red or the stop is hit; write every trade in the Journal.',
+    body: [
+      '15. Exit when the exit gate turns red, a short-covering or long-unwinding alert goes against you, or the stop is hit. Do not wait for it to come back.',
+      '16. Do not add to a losing trade.',
+      '17. Take profit at the target you wrote down, or trail by a rule you set before entering.',
+      '18. Write the trade in the Journal with why you took it and whether you followed these rules. A trade that broke a rule is marked, win or lose.',
+    ],
+    words: 'rules exit journal target trail losing',
+  },
   // ───────── screens
   { id: 's-terminal', group: 'The screens', title: 'Terminal', lead: 'Everything about one name on one screen.', body: ['Left: indices, commodities, the names you add and the 9:15 breakout stocks, with the day change and the call (the same read as the chip above the chart; the Gates tab keeps its own five-gate verdict). Tap a name and the whole screen changes to it.', 'Middle: its chart with the plan, and below it tabs for open interest, the option chain (premium, open interest and its change for strikes around the money), futures, levels, signals and your positions (read only). Right: the entry checks, the plan, the gates and the positional view.', 'On a laptop or larger it fits one window and each column scrolls on its own; on a phone or tablet the parts stack.'] },
   { id: 's-dashboard', group: 'The screens', title: 'Dashboard', lead: 'What is happening, on one screen.', body: ['Now reads from top to bottom. First the market in one line, then the market score: its gauge, what makes it up, and whether it agrees with the index calls (act on a side only when they agree). Each index card also shows the 9:15 zone, the futures read, whether the morning view still holds, the chance of reaching ASO or BSO and where price sits in the day range. Then Nifty, Bank Nifty and Sensex: the same call Chart View shows, which signal groups point up or down, the entry, stop and target when a plan agrees with the call (otherwise resistance and support), and what price would change the picture. After the NSE close the commodities take these big cards.', 'Then the probable trade of each index and of Goldm, Silverm, Crude and Natural gas (tap one for the full plan; it can show a plan while the card above says wait), the 9:15 combo prediction and the score through the day. Below are breadth, the stocks adding or taking the most index points, the futures, heavyweight stocks that line up with the index futures, and what to watch: short covering or long unwinding, expiry, India VIX, high-impact events and the global backdrop.', 'Morning is for before the open: GIFT Nifty, global drivers, the last session levels, events and big headlines. The tab you used last opens again.', 'Details holds all the other cards: score, trade now, breadth, futures, price action, lean, pillars, reliability and positional.'], words: 'dashboard now market score breadth movers probable trade price action' },
@@ -87,7 +135,7 @@ const TOPICS: Topic[] = [
   { id: 'vxslv', group: 'When something looks wrong', title: 'A commodity says it uses the VIX proxy', lead: 'Its own volatility index could not be fetched.', body: ['Gold, silver and crude use GVZ, VXSLV and OVX. If those cannot be fetched automatically (Yahoo has little history for some), type yesterday\'s value into the matching Settings field and the range and level odds will use it.'], words: 'vix proxy ovx gvz vxslv volatility' },
 ];
 
-const GROUPS = ['Start here', 'The screens', 'Reading the numbers', 'Time and data', 'Alerts', 'When something looks wrong'];
+const GROUPS = ['Start here', 'Trading rules', 'The screens', 'Reading the numbers', 'Time and data', 'Alerts', 'When something looks wrong'];
 
 /** The help for the app: searchable, grouped, each topic opens to its full text. */
 export function Help() {

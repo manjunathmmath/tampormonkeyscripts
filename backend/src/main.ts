@@ -377,9 +377,10 @@ async function main(): Promise<void> {
       const t = new Date(Date.now() + 19800000);
       if (!sessionSvc.nseTicking()) return; // NSE is not trading (a holiday, or the evening): only the commodity screens move, and they read the live candles on every request
       const shown = (settings.get('current_day_date') as string) || scan.defaultDay();
-      market.invalidate();
+      // screens keep using the last result while this one is built, and are told (the pulse) when it is ready
+      market.invalidate(true);
       decisions.invalidate();
-      await runBackground(() => market.load({ day: shown }));
+      await runBackground(() => market.refreshNow({ day: shown }));
     },
   });
   pulseRef = pulse;
