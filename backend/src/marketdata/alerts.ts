@@ -23,12 +23,14 @@ export interface AlertDeps {
   notify?: (text: string) => Promise<void>;
   names?: { nse: string[]; mcx: string[] };
   /** the Probable trade plan of an index (null / not ok when none); used only when `outlookOn` is true */
-  outlook?: (name: string) => Promise<{ ok?: boolean; spot?: number; plan?: { long: boolean; entryPx: number; stop: number } | null } | null>;
+  outlook?: (name: string) => Promise<{ ok?: boolean; spot?: number; plan?: { long: boolean; entryPx: number; stop: number; t1?: { price: number } | null; t2?: { price: number } | null } | null } | null>;
   outlookOn?: () => boolean;
   /** the names the entry-zone alert follows (default: the three indices) */
   entryNames?: () => { name: string; mcx: boolean }[];
   /** minutes to hold a repeat squeeze alert for the same name (a name that keeps flipping between short covering and long unwinding); 0 = off */
   holdMin?: () => number;
+  /** send a message when a plan is replaced, entered, or reaches a target or its stop */
+  planEventsOn?: () => boolean;
 }
 
 const IST = 330 * 60000;
@@ -135,7 +137,7 @@ export class AlertService {
         const key = `${this.d.today(mcx)}|${name}|${p.long ? 'L' : 'S'}|${Math.round(p.entryPx)}`;
         if (this.entrySeen.has(key) || Math.abs(o.spot - p.entryPx) / o.spot > 0.0015) continue;
         this.entrySeen.add(key);
-        const a: Alert = { id: ++this.seq, at: now, name, kind: 'ENTRY_ZONE', title: `ENTRY ZONE: ${name}`, text: `Price ${Math.round(o.spot)} reached the ${p.long ? 'LONG' : 'SHORT'} entry zone ${Math.round(p.entryPx)} of the Probable trade (stop ${Math.round(p.stop)}). This is the plan's level, not an instruction to trade.`, clearedAt: null };
+        const a: Alert = { id: ++this.seq, at: now, name, kind: 'ENTRY_ZONE', title: `ENTRY ZONE: ${name}`, text: `Price ${Math.round(o.spot)} reached the ${p.long ? 'LONG' : 'SHORT'} entry zone ${Math.round(p.entryPx)} of the Probable trade (stop ${Math.round(p.stop)}${p.t1 ? `, target ${Math.round(p.t1.price)}${p.t2 ? ` / ${Math.round(p.t2.price)}` : ''}` : ''}). This is the plan's level, not an instruction to trade.`, clearedAt: null };
         this.list.push(a);
         fresh.push(a);
         if (this.d.notify) void this.d.notify(`${a.title}
@@ -145,6 +147,69 @@ ${a.text}`).catch(() => undefined);
       }
     }
     return fresh;
+  }
+
+  private planState = new Map<string, { day: string; key: string; status: 'wait' | 'in' | 'target1' | 'done'; spot: number }>();
+
+  /**
+   * Plan events for Telegram: a new or replaced plan, price entering it, target 1, target 2, and the stop. Price is read every pass (about every 30 s), so a
+   * touch between two passes is seen at the next one; a message states the price it saw. After a restart a plan already being tracked is picked up
+   * silently from where price is now. Messages only; nothing is traded.
+   */
+  async planTick(): Promise<string[]> {
+    if (!this.d.outlook || !this.d.notify || !this.d.planEventsOn?.()) return [];
+    const now = (this.d.now ?? Date.now)();
+    const sent: string[] = [];
+    const n0 = (x: number): string => Math.round(x).toLocaleString('en-IN');
+    const hm = new Date(now + IST).toISOString().slice(11, 16);
+    const mins = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+    for (const { name, mcx } of this.d.entryNames?.() ?? ['NIFTY 50', 'NIFTY BANK', 'SENSEX'].map((n) => ({ name: n, mcx: false }))) {
+      if (!inWindow(mcx, now)) continue;
+      try {
+        const o = await this.d.outlook(name);
+        const p = o?.ok && o.plan ? o.plan : null;
+        const spot = o?.spot;
+        if (!p || !spot) continue;
+        const day = this.d.today(mcx);
+        const key = `${p.long ? 'L' : 'S'}|${Math.round(p.entryPx)}|${Math.round(p.stop)}`;
+        const dir = p.long ? 1 : -1;
+        const nearEntry = Math.abs(spot - p.entryPx) / spot <= 0.0005;
+        const st = this.planState.get(name);
+        const say = (text: string): void => { sent.push(text); void this.d.notify!(text).catch(() => undefined); };
+        const side = p.long ? 'LONG' : 'SHORT';
+        const levels = [`Entry ${n0(p.entryPx)} · Stop ${n0(p.stop)}`, `Target ${p.t1 ? n0(p.t1.price) : '—'}${p.t2 ? ` / ${n0(p.t2.price)}` : ''}`];
+        if (!st || st.day !== day || st.key !== key) {
+          // the first plan of the day is already in the open message; a later or replaced plan is announced
+          const replaced = !!st && st.day === day;
+          const firstQuiet = !replaced && mins < (mcx ? 9 * 60 + 40 : 9 * 60 + 50);
+          this.planState.set(name, { day, key, status: nearEntry ? 'in' : 'wait', spot });
+          if (!firstQuiet) {
+            say([`${p.long ? '🟢' : '🔴'} ${name} · ${replaced ? 'plan changed to' : 'new plan:'} ${side}`, ...levels, `Price ${n0(spot)} at ${hm}`, ...(replaced ? [`The earlier plan (${st.key.startsWith('L') ? 'LONG' : 'SHORT'} ${st.key.split('|')[1]}) no longer applies.`] : [])].join('\n'));
+          }
+          continue;
+        }
+        if (st.status === 'wait' && (nearEntry || (Math.min(st.spot, spot) <= p.entryPx && p.entryPx <= Math.max(st.spot, spot)))) {
+          st.status = 'in';
+          say([`🎯 ${name} · ${side} plan entered`, `Price ${n0(spot)} at ${hm} reached the entry ${n0(p.entryPx)}`, `Stop ${n0(p.stop)} · ${levels[1]}`].join('\n'));
+        } else if (st.status === 'in' || st.status === 'target1') {
+          if ((spot - p.stop) * dir <= 0) {
+            const afterT1 = st.status === 'target1';
+            st.status = 'done';
+            say([`❌ ${name} · ${side} plan: stop reached${afterT1 ? ' (after target 1)' : ''}`, `Price ${n0(spot)} at ${hm}, stop was ${n0(p.stop)}`].join('\n'));
+          } else if (st.status === 'in' && p.t1 && (spot - p.t1.price) * dir >= 0) {
+            st.status = 'target1';
+            say([`✅ ${name} · ${side} plan: target 1 reached`, `Price ${n0(spot)} at ${hm}, target ${n0(p.t1.price)}`, ...(p.t2 ? [`Next: target ${n0(p.t2.price)}`] : [])].join('\n'));
+          } else if (st.status === 'target1' && p.t2 && (spot - p.t2.price) * dir >= 0) {
+            st.status = 'done';
+            say([`✅ ${name} · ${side} plan: target 2 reached`, `Price ${n0(spot)} at ${hm}, target ${n0(p.t2.price)}`].join('\n'));
+          }
+        }
+        st.spot = spot;
+      } catch {
+        /* a name with no plan is skipped */
+      }
+    }
+    return sent;
   }
 
   /** an alert raised by another service (stock tracking): added to the list and sent like the others */

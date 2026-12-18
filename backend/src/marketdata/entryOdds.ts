@@ -3,7 +3,7 @@ import type { Candle } from '../kite/client.js';
 
 const LOOKBACK_DAYS = 85;
 
-export interface EntryReq { name: string; day: string; asOf?: string; long: boolean; price: number; entry: number; stop: number; t1: number }
+export interface EntryReq { name: string; day: string; asOf?: string; long: boolean; price: number; entry: number; stop: number; t1: number; t2?: number }
 export interface EntryRow {
   label: string;
   price: number;
@@ -23,6 +23,8 @@ export interface EntryOddsResult {
   costPoints: number | null;
   days: number;
   rows: EntryRow[];
+  /** from the planned entry: each target against the stop, whatever the price is now */
+  plan?: { t1: Odds; t2: Odds | null };
 }
 
 export interface EntryOddsDeps {
@@ -66,6 +68,9 @@ export class EntryOddsService {
       if (rows.some((x) => Math.abs(x.price - price) < atr * 0.1)) continue;
       rows.push({ label, price, risk, reward, toT1: countOdds(past, r.long, risk / atr, reward / atr), toOne: countOdds(past, r.long, risk / atr, risk / atr) });
     }
+    const planRisk = (r.entry - r.stop) * dir;
+    const toward = (t: number | undefined): Odds | null => (t != null && planRisk > 0 && (t - r.entry) * dir > 0 ? countOdds(past, r.long, planRisk / atr, ((t - r.entry) * dir) / atr) : null);
+    const first = toward(r.t1);
     const mult = this.d.multiplier({ name: r.name, day: r.day });
     return {
       ok: rows.length > 0,
@@ -74,6 +79,7 @@ export class EntryOddsService {
       costPoints: mult ? Math.round((roundTripRupees(r.price * mult, this.d.isMcx(r.name)) / mult) * 100) / 100 : null,
       days: past.length,
       rows,
+      plan: first ? { t1: first, t2: toward(r.t2) } : undefined,
     };
   }
 }

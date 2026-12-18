@@ -97,3 +97,34 @@ describe('holding a name that keeps flipping', () => {
     expect(n).toBe(3);
   });
 });
+
+describe('plan events', () => {
+  const run = (spots: number[], t = '2026-11-23T11:00:00+05:30') => {
+    let i = 0;
+    const sent: string[] = [];
+    const s = new AlertService({
+      squeeze: { load: async () => ({ signal: { active: false, type: 'NONE' } }) },
+      today: () => '2026-11-23',
+      now: () => Date.parse(t),
+      notify: async (x) => void sent.push(x),
+      outlookOn: () => true,
+      planEventsOn: () => true,
+      entryNames: () => [{ name: 'NIFTY 50', mcx: false }],
+      outlook: async () => ({ ok: true, spot: spots[Math.min(i++, spots.length - 1)], plan: { long: true, entryPx: 100, stop: 95, t1: { price: 110 }, t2: { price: 120 } } }),
+    });
+    return { s, sent };
+  };
+  it('announces the plan, then entry, target 1, target 2 once each', async () => {
+    const { s, sent } = run([103, 101, 99.9, 105, 111, 111, 121]);
+    for (let k = 0; k < 7; k++) await s.planTick();
+    expect(sent.map((x) => x.split('\n')[0])).toEqual(['🟢 NIFTY 50 · new plan: LONG', '🎯 NIFTY 50 · LONG plan entered', '✅ NIFTY 50 · LONG plan: target 1 reached', '✅ NIFTY 50 · LONG plan: target 2 reached']);
+  });
+  it('a stop after entry is announced; the plan already in the open message is not repeated early in the day', async () => {
+    const a = run([103, 99, 94]);
+    for (let k = 0; k < 3; k++) await a.s.planTick();
+    expect(a.sent.at(-1)).toContain('stop reached');
+    const b = run([103, 99], '2026-11-23T09:30:00+05:30');
+    for (let k = 0; k < 2; k++) await b.s.planTick();
+    expect(b.sent.map((x) => x.split('\n')[0])).toEqual(['🎯 NIFTY 50 · LONG plan entered']);
+  });
+});

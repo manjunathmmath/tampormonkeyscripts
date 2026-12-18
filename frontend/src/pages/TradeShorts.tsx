@@ -207,7 +207,7 @@ export function TradeShorts() {
                   <div><dt>Risk</dt><dd>{risk != null && o.spot ? `${R0(risk)} pts · ${((risk / o.spot) * 100).toFixed(2)}%` : '—'}</dd></div>
                 </dl>
                 {o.rankNote && <p className="small-note warn-note">{o.rankNote}</p>}
-                {p.widened && <p className="small-note warn-note">The stop was widened to one average 5-minute range.</p>}
+                {p.widened && <p className="small-note warn-note">The stop was widened to the smallest stop allowed (see Settings).</p>}
                 {p.heldNote && <p className="small-note">{p.heldNote}</p>}
               </>
             )}

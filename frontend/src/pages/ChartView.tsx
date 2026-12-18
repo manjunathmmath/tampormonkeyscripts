@@ -36,11 +36,11 @@ const BUILT_IN: ChartSet[] = [
   { label: 'MCX', names: ['GOLDM', 'SILVERM', 'CRUDEOILM', 'NATGASMINI'] },
 ];
 const ZONES = ['AST', 'ASO', 'B/W', 'BSO', 'BST'] as const;
-const NONE: Layers = { levels: false, walls: false, flow: false, range: false, dead: false, zones: false, trade: false, prob: false, fut: false, score: false, events: false, futpanel: false };
+const NONE: Layers = { levels: false, walls: false, flow: false, range: false, dead: false, zones: false, trade: false, prob: false, react: false, fut: false, score: false, events: false, futpanel: false };
 const PRESETS: Record<Preset, Layers> = {
   Clean: { ...NONE, levels: true },
-  Standard: { ...NONE, levels: true, walls: true, range: true, dead: true, zones: true, trade: true, prob: true },
-  Full: { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, fut: true, score: true, events: true, futpanel: true },
+  Standard: { ...NONE, levels: true, walls: true, range: true, dead: true, zones: true, trade: true, prob: true, react: true },
+  Full: { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, react: true, fut: true, score: true, events: true, futpanel: true },
 };
 
 const rd = <T,>(k: string, d: T): T => {

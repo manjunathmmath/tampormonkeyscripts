@@ -89,7 +89,7 @@ export function FinalVerdictCard({ name }: { name: string }) {
 }
 
 interface Zone { price: number; loP: number; hiP: number; strength: number; n: number; dist: number; items: { src: string }[] }
-export interface Plan { long: boolean; ent?: { price: number; items?: { src: string }[] }; entryPx: number; risk?: number; stop: number; t1: { price: number; items?: { src: string }[] } | null; t2: { price: number } | null; rr: number | null; atLevel: boolean; widened?: boolean; capped?: boolean; heldNote?: string; held?: { since: number } }
+export interface Plan { long: boolean; ent?: { price: number; items?: { src: string }[] }; entryPx: number; risk?: number; stop: number; t1: { price: number; items?: { src: string }[] } | null; t2: { price: number } | null; rr: number | null; atLevel: boolean; widened?: boolean; capped?: boolean; tooFar?: boolean; heldNote?: string; held?: { since: number } }
 export interface Outlook { ok: boolean; why?: string; vix?: { lo: number; hi: number }; spot?: number; strat?: { outcome: string; level: string }; dir: number; rank: number; rankNote: string; plan: Plan | null; range: { sup: Zone | null; res: Zone | null } | null; forced: boolean }
 function OutlookAlertToggle() {
   const [on, setOn] = useState<boolean | null>(null);
@@ -205,7 +205,7 @@ export function OutlookCard({ name }: { name: string }) {
           <PlanBox plan={o.plan} spot={o.spot} />
           <ul className="ol-lines">
             <li><b>Zone entry:</b> {o.plan.atLevel ? `at the ${o.plan.long ? 'support' : 'resistance'} zone ${R0(o.plan.entryPx)}` : `on a ${o.plan.long ? 'pullback to support' : 'rally to resistance'} ${R0(o.plan.entryPx)}${o.spot ? ` (${R0(Math.abs(o.spot - o.plan.entryPx))} pts away)` : ''}`}{o.plan.ent?.items?.length ? <span className="muted"> ({[...new Set(o.plan.ent.items.map((i) => i.src))].slice(0, 3).join(', ')})</span> : null}</li>
-            <li><b>Stop:</b> {R0(o.plan.stop)} ({o.plan.widened ? 'one average 5-minute range beyond the zone' : `${o.plan.long ? 'below' : 'above'} that zone by 0.12% of price`}{o.plan.risk != null ? `, ${R0(o.plan.risk)} pts risk` : ''}) &nbsp;<b>Target 1:</b> {o.plan.t1 ? <>{R0(o.plan.t1.price)} <span className="muted">({R0(Math.abs(o.plan.t1.price - o.plan.entryPx))} pts{o.plan.t1.items?.length ? `, ${[...new Set(o.plan.t1.items.map((x) => x.src))].slice(0, 2).join(', ')}` : ''})</span></> : 'no level ahead'}{o.plan.t2 ? <> &nbsp;<b>Target 2:</b> {R0(o.plan.t2.price)}</> : ''}</li>
+            <li><b>Stop:</b> {R0(o.plan.stop)} ({o.plan.widened ? 'widened to the smallest stop allowed' : `${o.plan.long ? 'below' : 'above'} that zone by 0.12% of price`}{o.plan.risk != null ? `, ${R0(o.plan.risk)} pts risk` : ''}) &nbsp;<b>Target 1:</b> {o.plan.t1 ? <>{R0(o.plan.t1.price)} <span className="muted">({R0(Math.abs(o.plan.t1.price - o.plan.entryPx))} pts{o.plan.t1.items?.length ? `, ${[...new Set(o.plan.t1.items.map((x) => x.src))].slice(0, 2).join(', ')}` : ''})</span></> : 'no level ahead'}{o.plan.t2 ? <> &nbsp;<b>Target 2:</b> {R0(o.plan.t2.price)}</> : ''}</li>
             <li><b>Reward : risk</b> {o.plan.rr != null ? `${o.plan.rr.toFixed(1)} : 1` : '—'}{o.plan.atLevel ? ' · entry now' : ''}</li>
             <li><b>Expect:</b> {o.plan.long ? `${name.replace(/^NIFTY BANK$/, 'BANK NIFTY')} ${o.spot ? R0(o.spot) + ' ' : ''}to hold above ${R0(o.plan.stop)}${o.plan.t1 ? ` and drift up toward ${R0(o.plan.t1.price)}` : ''}; the view is wrong if it closes below ${R0(o.plan.stop)}.` : `${name.replace(/^NIFTY BANK$/, 'BANK NIFTY')} ${o.spot ? R0(o.spot) + ' ' : ''}to stay below ${R0(o.plan.stop)}${o.plan.t1 ? ` and drift down toward ${R0(o.plan.t1.price)}` : ''}; the view is wrong if it closes above ${R0(o.plan.stop)}.`}</li>
             {cons && cons.families.length > 0 && <li className="small-note">Signal groups: {cons.families.map((f) => <span key={f.name} className={f.dir > 0 ? 'up' : f.dir < 0 ? 'dn' : 'muted'}>{f.dir > 0 ? '▲' : f.dir < 0 ? '▼' : '–'} {({ zone: '9:15 zone', trend: 'Price vs levels', futures: 'Futures', options: 'Option flow', orderflow: 'Order flow', curve: 'Curve' } as Record<string, string>)[f.name] ?? f.name} </span>)}</li>}
@@ -215,7 +215,7 @@ export function OutlookCard({ name }: { name: string }) {
           </ul>
           </div>
           {o.rankNote && <p className="small-note warn-note">{o.rankNote}</p>}
-          {o.plan.widened && <p className="small-note warn-note">The stop was widened to one average 5-minute range.</p>}
+          {o.plan.widened && <p className="small-note warn-note">The stop was widened to the smallest stop allowed (see Settings).</p>}
           {o.plan.capped && <p className="small-note warn-note">Target 1 was pulled in: the zone target was more than 4 times the risk away.</p>}
           {o.plan.heldNote && <p className="small-note">{o.plan.heldNote}</p>}
           <a className="ibtn" title="Open in Chart View" aria-label="Open in Chart View" href={`#/chart/${encodeURIComponent(name)}`}><Icon name="chart" size={18} /></a>

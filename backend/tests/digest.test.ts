@@ -27,9 +27,9 @@ describe('messages', () => {
       market: { score: 4.2, signal: 'BUY', reason: '', up: 120, dn: 40, niftyUp: 31, niftyDn: 12, bankUp: 9, bankDn: 3 },
       plans: [plan()],
     });
-    expect(t).toContain('NIFTY 50: open 25,610.00 (+0.43% vs prev close) · 9:15 ASO · ASO 25,660 / BSO 25,560');
+    expect(t).toContain('NIFTY 50: 25,610.00 (+0.43%)\n   9:15 ASO · ASO 25,660 / BSO 25,560');
     expect(t).toContain('120 up / 40 down');
-    expect(t).toContain('LONG (MEDIUM) entry 25,000 · stop 24,900 · T1 25,200 · R:R 2.0');
+    expect(t).toContain('🟢 NIFTY 50 · LONG (MEDIUM)\nEntry 25,000 · Stop 24,900\nTarget 25,200 / 25,300 · R:R 2.0');
   });
   it('the morning brief says when the login is missing and lists events', () => {
     const t = buildMorning({ day: '2026-11-24', nse: 'closed today (NSE holiday per the holiday list)', mcx: 'evening session only, from 17:00', gift: { name: 'GIFT NIFTY', open: null, ltp: 25492, prev: 25441 }, vix: null, expiry: ['NIFTY'], events: [{ time: '20:15', title: 'Flash PMI', india: 'MED', forecast: '54.5', previous: '56.0' }], heads: [], kiteOk: false });

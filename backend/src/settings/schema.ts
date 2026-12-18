@@ -40,6 +40,7 @@ export function buildGroups(commodities: string[]): Group[] {
       fields: [
         { key: 'telegram_bot_token', label: 'Telegram bot token', type: 'secret', default: '', secret: true, usedBy: 'squeeze alerts' },
         { key: 'outlook_alert', label: 'Alert when price reaches the Probable trade entry zone', type: 'checkbox', default: false, usedBy: 'Probable trade alerts', help: 'Shows a banner (and a Telegram message when that is on) once per plan during market hours. It is the plan level, not an instruction to trade.' },
+        { key: 'wide_stop', label: 'Wider minimum stop in the Probable trade', type: 'checkbox', default: true, usedBy: 'the plan on charts, Today, alerts and the scorecard', help: 'On: the stop is at least 2.5 average 5-minute candle ranges from the entry (off: 1 range), and a plan with no level ahead gets targets at 2 and 3 times the risk. A wider stop means a bigger risk per lot, so trade fewer lots. It does not change the direction or the signals.' },
         { key: 'alert_hold_min', label: 'Hold a repeat squeeze alert for the same name (minutes)', type: 'number', default: 15, min: 0, max: 120, usedBy: 'squeeze alerts', help: 'A name that keeps flipping between short covering and long unwinding raises one alert, and the changes after it are held for this long. 0 turns the hold off.' },
         { key: 'alerts_telegram', label: 'Send squeeze alerts to Telegram', type: 'checkbox', default: false, usedBy: 'squeeze alerts', help: 'Off by default. Needs the bot token and chat id. Messages only say what the signal is; nothing is ever traded.' },
         { key: 'telegram_chat_id', label: 'Telegram chat id', type: 'text', default: '', usedBy: 'squeeze alerts' },
@@ -47,6 +48,7 @@ export function buildGroups(commodities: string[]): Group[] {
         { key: 'tg_open', label: 'Telegram: NSE open snapshot (about 09:20)', type: 'checkbox', default: true, usedBy: 'Telegram updates', help: 'Open prices, the 9:15 zones and levels, breadth, the market score and the Probable trade of each index.' },
         { key: 'tg_close', label: 'Telegram: NSE close summary (about 15:35)', type: 'checkbox', default: true, usedBy: 'Telegram updates', help: 'Index changes, the score, how the day plans did and the heavyweights that moved.' },
         { key: 'tg_mcxopen', label: 'Telegram: MCX open snapshot', type: 'checkbox', default: true, usedBy: 'Telegram updates', help: 'GOLDM, SILVERM and CRUDEOILM open prices, zones, levels and plans when the commodity market starts trading.' },
+        { key: 'tg_plan', label: 'Telegram: plan updates (new plan, entered, target, stop)', type: 'checkbox', default: true, usedBy: 'Telegram updates', help: 'During market hours, one short message when the Probable trade of an index or commodity is replaced, when price reaches its entry, target 1, target 2 or its stop. Price is read about every 30 seconds. Needs the Telegram alerts switch. Nothing is ever traded.' },
         { key: 'tg_mcxclose', label: 'Telegram: MCX close summary (late evening)', type: 'checkbox', default: true, usedBy: 'Telegram updates' },
       ],
     },

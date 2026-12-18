@@ -39,3 +39,26 @@ describe('smallest stop in the first minutes', () => {
     expect(run(true).plan!.risk).toBeLessThan(10);
   });
 });
+
+describe('wider minimum stop', () => {
+  const zone = (price: number, strength: number) => ({ price, strength, items: [], loP: price, hiP: price, n: 1, dist: 0, hasWall: false });
+  const run = (wideStop: boolean, spot = 2915, zones = [zone(2916, 3)]) => outlook({
+    name: 'X', sr: { spot, zones } as never, consensus: { net: -1, voting: 3, thin: false }, lx: null, isIndex: false,
+    candles: [['2026-11-20T09:15:00+0530', spot, spot + 4, spot - 6, spot, 1]], wideStop,
+  }).plan!;
+
+  it('uses 2.5 ranges only when it is on', () => {
+    expect(run(true).risk).toBe(25);
+    expect(run(false).risk).toBeLessThan(25);
+  });
+  it('gives targets at 2 and 3 times the risk when no level is ahead', () => {
+    const p = run(true);
+    expect(p.t1?.price).toBe(p.entryPx - 50);
+    expect(p.t2?.price).toBe(p.entryPx - 75);
+    expect(run(false).t1).toBeNull();
+  });
+  it('marks a far entry', () => {
+    expect(run(true, 2915, [zone(3100, 3)]).tooFar).toBe(true);
+    expect(run(true).tooFar).toBeUndefined();
+  });
+});

@@ -59,8 +59,11 @@ export function planOutcome(p: PlanRow, candles: Candle5[]): string {
   return entered ? 'entered, still open' : 'entry not reached';
 }
 
-const planLine = (p: PlanRow): string =>
-  `${short(p.name)}: ${p.forced ? 'LEAN ' : ''}${p.long ? 'LONG' : 'SHORT'} (${rankWord(p.rank)}) entry ${n0(p.entry)}${p.atLevel ? ' now' : ''} · stop ${n0(p.stop)} · T1 ${p.t1 != null ? n0(p.t1) : '—'}${p.rr != null ? ` · R:R ${p.rr.toFixed(1)}` : ''}`;
+const planLines = (p: PlanRow): string[] => [
+  `${p.long ? '🟢' : '🔴'} ${short(p.name)} · ${p.forced ? 'weak lean ' : ''}${p.long ? 'LONG' : 'SHORT'} (${rankWord(p.rank)})`,
+  `Entry ${n0(p.entry)}${p.atLevel ? ' (price is there now)' : ''} · Stop ${n0(p.stop)}`,
+  `Target ${p.t1 != null ? n0(p.t1) : '—'}${p.t2 != null ? ` / ${n0(p.t2)}` : ''}${p.rr != null ? ` · R:R ${p.rr.toFixed(1)}` : ''}`,
+];
 
 export interface McxEst { name: string; estimate: number; last: number; pct: number; basisPct: number }
 export function buildMorning(a: { day: string; nse: string; mcx: string; gift: IdxRow | null; vix: IdxRow | null; expiry: string[]; events: EventRow[]; heads: HeadRow[]; kiteOk: boolean; mcxEst?: McxEst[] }): string {
@@ -87,13 +90,14 @@ export function buildOpen(a: { day: string; time: string; rows: IdxRow[]; market
   for (const r of a.rows) {
     const z = r.zone ? ` · 9:15 ${r.zone}` : '';
     const lv = r.aso != null && r.bso != null ? ` · ASO ${n0(r.aso)} / BSO ${n0(r.bso)}` : '';
-    L.push(`${short(r.name)}: open ${n2(r.open)} (${pct(r.open, r.prev)} vs prev close)${z}${lv}`);
+    L.push(`${short(r.name)}: ${n2(r.open)} (${pct(r.open, r.prev)})`);
+    if (z || lv) L.push(`   ${`${z}${lv}`.replace(/^ · /, '')}`);
   }
   if (a.market) {
     L.push('', `9:15 closes: ${a.market.up} up / ${a.market.dn} down (NIFTY 50 ${a.market.niftyUp}/${a.market.niftyDn}, BANK ${a.market.bankUp}/${a.market.bankDn})`);
     L.push(`Market score ${a.market.score >= 0 ? '+' : ''}${a.market.score.toFixed(2)} · ${a.market.signal}${a.market.reason ? ` (${a.market.reason})` : ''}`);
   }
-  if (a.plans.length) { L.push('', 'Probable trade:'); for (const p of a.plans) L.push(planLine(p)); }
+  if (a.plans.length) { L.push('', 'Probable trade:'); a.plans.forEach((p, i) => L.push(...(i ? [''] : []), ...planLines(p))); }
   L.push('', 'Levels and plans are rule-based, not a forecast. Nothing is traded.');
   return L.join('\n');
 }
@@ -102,7 +106,7 @@ export function buildClose(a: { day: string; rows: IdxRow[]; market: MarketRow |
   const L: string[] = [`NSE close · ${dayName(a.day)}`, ''];
   for (const r of a.rows) L.push(`${short(r.name)}: ${n2(r.ltp)} (${pct(r.ltp, r.prev)})`);
   if (a.market) L.push('', `Market score ${a.market.score >= 0 ? '+' : ''}${a.market.score.toFixed(2)} · ${a.market.signal}`);
-  if (a.plans.length) { L.push('', 'How today\'s plans did:'); for (const p of a.plans) L.push(`${short(p.plan.name)} ${p.plan.long ? 'LONG' : 'SHORT'} ${n0(p.plan.entry)} → ${p.outcome}`); }
+  if (a.plans.length) { L.push('', 'How today\'s plans did:'); for (const p of a.plans) L.push(`${/target/.test(p.outcome) ? '✅' : /stopped/.test(p.outcome) ? '❌' : '➖'} ${short(p.plan.name)} ${p.plan.long ? 'LONG' : 'SHORT'} ${n0(p.plan.entry)} → ${p.outcome}`); }
   if (a.movers.length) {
     const up = a.movers.filter((m) => m.change > 0).sort((x, y) => y.change - x.change).slice(0, 3);
     const dn = a.movers.filter((m) => m.change < 0).sort((x, y) => x.change - y.change).slice(0, 3);
@@ -116,7 +120,7 @@ export function buildMcxOpen(a: { day: string; time: string; rows: McxRow[] }): 
   const L: string[] = [`MCX is open · ${dayName(a.day)} ${a.time}`, ''];
   for (const r of a.rows) {
     L.push(`${r.name}: open ${n0(r.open)} (${pct(r.open, r.prev)} vs prev close) · 9:15 ${r.zone} · ASO ${n0(r.aso)} / BSO ${n0(r.bso)}${r.vol ? ` · ${r.vol}` : ''}`);
-    if (r.plan) L.push(`  ${planLine(r.plan)}`);
+    if (r.plan) L.push(...planLines(r.plan));
   }
   L.push('', 'Levels and plans are rule-based, not a forecast. Nothing is traded.');
   return L.join('\n');

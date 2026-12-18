@@ -14,7 +14,7 @@ export const ALL_MCX = [...COMMODITIES, 'NATGASMINI'];
 const NOT_STOCKS = new Set(['NIFTY 50', 'NIFTY BANK', 'SENSEX', 'NIFTY FIN SERVICE', 'NIFTY MID SELECT', 'BANKEX', 'GIFT NIFTY', 'INDIA VIX']);
 export const label = (n: string): string => (n === 'NIFTY BANK' ? 'BANK NIFTY' : n === 'CRUDEOILM' ? 'CRUDE OIL M' : n === 'NATGASMINI' ? 'NATURAL GAS M' : n);
 
-export interface Line { closes: number[]; prev: number | null; prevHigh: number | null; prevLow: number | null; ltp: number | null }
+export interface Line { candle?: { open: number; high: number; low: number; close: number } | null; closes: number[]; prev: number | null; prevHigh: number | null; prevLow: number | null; ltp: number | null }
 interface Heat { rows: { name: string; ltp: number; prev: number | null }[]; weights: Record<'NIFTY 50' | 'NIFTY BANK', Record<string, number>> }
 type Cons = ConsensusResult & { families: { name: string; dir: number }[]; deadZoneBand: { lo: number; hi: number; broken: unknown } | null };
 
@@ -37,7 +37,10 @@ export function useLines(names: string[]): Record<string, Line> {
         const closes = c.filter((k) => String(k[0]).slice(0, 10) === d && (!snap || String(k[0]).slice(11, 16) <= snap)).map((k) => Number(k[4]));
         const before = daily.filter((k) => String(k[0]).slice(0, 10) < d);
         const y = before[before.length - 1];
-        const line = { closes, prev: y ? Number(y[4]) : null, prevHigh: y ? Number(y[2]) : null, prevLow: y ? Number(y[3]) : null, ltp: closes[closes.length - 1] ?? null };
+        const today = c.filter((k) => String(k[0]).slice(0, 10) === d && (!snap || String(k[0]).slice(11, 16) <= snap));
+        // while the market trades the newest candle is still forming, so the one before it is the last finished
+        const k = today[today.length - (!snap && marketState(Date.now(), ALL_MCX.includes(name)).open ? 2 : 1)];
+        const line = { candle: k ? { open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]) } : null, closes, prev: y ? Number(y[4]) : null, prevHigh: y ? Number(y[2]) : null, prevLow: y ? Number(y[3]) : null, ltp: closes[closes.length - 1] ?? null };
         setLines((x) => ({ ...x, [name]: line }));
       } catch {
         /* that card keeps what it had; the others are unaffected */

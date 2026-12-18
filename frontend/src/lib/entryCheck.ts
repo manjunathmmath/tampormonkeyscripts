@@ -12,6 +12,8 @@ export interface CheckIn {
   deadZone: boolean;
   /** the market-wide guard (null when it does not apply, as for commodities) */
   guard: boolean | null;
+  /** the plan's entry is too far from price to be worth watching */
+  tooFar?: boolean;
 }
 export interface Check { ok: boolean; label: string; text: string }
 
@@ -59,6 +61,7 @@ export interface Verdict { tone: 'up' | 'dn' | 'warn'; title: string; text: stri
 export function entryVerdict(i: CheckIn): Verdict {
   const over = planOver(i);
   if (over) return { tone: 'dn', title: 'NO ENTRY', text: `${over}. Wait for a new plan.` };
+  if (i.tooFar) return { tone: 'warn', title: 'TOO FAR, IGNORE FOR NOW', text: `The entry ${f(i.entry)} is a long way from price (${f(i.price)}).` };
   const side = i.long ? 'long' : 'short';
   const [zone, gain, agree, candle, clear] = entryChecks(i) as [Check, Check, Check, Check, Check];
   if (!clear.ok) return { tone: 'dn', title: 'NO ENTRY', text: i.guard ? 'The market guard says no trade.' : 'Price is inside the dead zone: no direction to trade.' };

@@ -19,6 +19,8 @@ export interface OutlookDeps {
   strat?: (r: Req) => Promise<{ outcome: string; level: string } | null>;
   liveContext?: (name: string, dir: number, r: Req) => Promise<{ status: string } | null>;
   holidays?: () => ReadonlySet<string>;
+  /** Settings "Wider minimum stop" */
+  wideStop?: () => boolean;
   now?: () => number;
 }
 
@@ -112,6 +114,7 @@ export class OutlookService {
       finalVerdict: fv,
       isIndex: INDEXES.has(req.name),
       candles: i.candles,
+      wideStop: this.d.wideStop?.() ?? false,
       vix: tr.vixLower && tr.vixUpper ? { lo: tr.vixLower, hi: tr.vixUpper } : null,
       strat: (await this.d.strat?.(req).catch(() => null)) ?? undefined,
       hold: { map: this.hold, now: nowMs, active, day: req.day },

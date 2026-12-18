@@ -33,6 +33,10 @@ import { Radar } from './pages/Radar';
 import { PlanBoard } from './pages/PlanBoard';
 import { Timeline } from './pages/Timeline';
 import { Desk } from './pages/Desk';
+import { Indices } from './pages/Indices';
+import { Today } from './pages/Today';
+import { Scorecard } from './pages/Scorecard';
+import { Recorder } from './pages/Recorder';
 import { Sentiment } from './pages/Sentiment';
 import { Buildup } from './pages/Buildup';
 import { TradeShorts } from './pages/TradeShorts';
@@ -78,13 +82,16 @@ function Login({ onDone, error }: { onDone: () => void; error: string | null }) 
 }
 
 /** `main` items stay in the phone's bottom bar; the others live in the More sheet (all of them show in the side rail on wide screens) */
-const KNOWN = ['desk', 'dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'journal', 'radar', 'buildup', 'planboard', 'timeline', 'sentiment'];
+const KNOWN = ['today', 'desk', 'indices', 'mcxdesk', 'recorder', 'scorecard', 'dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'journal', 'radar', 'buildup', 'planboard', 'timeline', 'sentiment'];
 const NAV = [
   // what you trade from, in the order you reach for it
+  { page: 'today', label: 'Today', short: 'Today', icon: 'dashboard', main: true, group: 'Trade' },
   { page: 'desk', label: 'Terminal', short: 'Terminal', icon: 'panel', main: true, group: 'Trade' },
+  { page: 'indices', label: 'Indices', short: 'Indices', icon: 'cards', main: true, group: 'Trade' },
+  { page: 'mcxdesk', label: 'MCX desk', short: 'MCX desk', icon: 'cards', main: false, group: 'Trade' },
   { page: 'chart', label: 'Chart View', short: 'Charts', icon: 'chart', main: true, group: 'Trade' },
   { page: 'planboard', label: 'Plan board', short: 'Plans', icon: 'cards', main: true, group: 'Trade' },
-  { page: 'dashboard', label: 'Dashboard', icon: 'dashboard', main: true, group: 'Trade' },
+  { page: 'dashboard', label: 'Dashboard', icon: 'dashboard', main: false, group: 'Trade' },
   { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'star', main: false, group: 'Trade' },
   { page: 'journal', label: 'Journal', short: 'Journal', icon: 'journal', main: false, group: 'Trade' },
   { page: 'positions', label: 'Positions', short: 'Positions', icon: 'wallet', main: false, group: 'Trade' },
@@ -109,6 +116,8 @@ const NAV = [
   { page: 'settings', label: 'Settings', icon: 'sliders', main: false, group: 'Setup' },
   { page: 'data', label: 'Data', icon: 'database', main: false, group: 'Setup' },
   { page: 'expiries', label: 'Expiries', icon: 'calendar', main: false, group: 'Setup' },
+  { page: 'scorecard', label: 'Scorecard', icon: 'chart', main: false, group: 'Trade' },
+  { page: 'recorder', label: 'Recorder', icon: 'database', main: false, group: 'Setup' },
   { page: 'system', label: 'System', icon: 'system', main: false, group: 'Setup' },
   { page: 'engine', label: 'Data engine', short: 'Engine', icon: 'activity', main: false, group: 'Setup' },
 ] as const;
@@ -237,7 +246,7 @@ export function App() {
             <i className="dot" />
             <span className="status-text">{status.text}</span>
           </a>
-          {health && health.kite.token !== 'valid' && <span className="pill warn">Kite login needed</span>}
+          {health && health.kite.token !== 'valid' && <a href="#/system" className="pill warn kite-pill" title="Kite login needed: open the System screen">Kite<span className="kite-long"> login needed</span></a>}
           <AlertBanner />
           <button className="icon-btn desk-only" onClick={cycle} aria-label={`Theme: ${theme}. Change theme`} title={`Theme: ${theme}`}>
             <Icon name={theme === 'system' ? 'auto' : effective === 'dark' ? 'moon' : 'sun'} size={18} />
@@ -298,6 +307,7 @@ export function App() {
           </p>
         )}
         {ready && <ErrorBoundary resetKey={page}>
+          {page === 'today' && <Today />}
           {page === 'dashboard' && <Dashboard />}
           {page === 'focus' && <Focus />}
           {page === 'strikes' && <Strikes />}
@@ -321,6 +331,10 @@ export function App() {
           {page === 'journal' && <Journal />}
           {page === 'radar' && <Radar go={go} />}
           {page === 'planboard' && <PlanBoard />}
+          {page === 'indices' && <Indices go={go} dark={effective === 'dark'} />}
+          {page === 'scorecard' && <Scorecard />}
+          {page === 'recorder' && <Recorder />}
+          {page === 'mcxdesk' && <Indices go={go} dark={effective === 'dark'} commodities />}
           {page === 'desk' && <Desk name={arg ? decodeURIComponent(arg) : null} go={go} dark={effective === 'dark'} />}
           {page === 'sentiment' && <Sentiment name={arg ? decodeURIComponent(arg) : null} go={go} />}
           {page === 'timeline' && <Timeline name={arg ? decodeURIComponent(arg) : null} go={go} />}
@@ -328,7 +342,7 @@ export function App() {
           {page === 'news' && <News />}
           {page === 'shorts' && <TradeShorts />}
           {page === 'watchlist' && <Watchlist go={go} />}
-          {!KNOWN.includes(page) && <Dashboard />}
+          {!KNOWN.includes(page) && <Today />}
         </ErrorBoundary>}
         <StatusBar />
       </main>

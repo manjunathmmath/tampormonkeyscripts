@@ -1,4 +1,10 @@
+import { createPortal } from 'react-dom';
 import { planOver, ZONE_SHARE } from '../lib/entryCheck';
+import { stance } from '../lib/stance';
+import { useLive } from './DashboardPanels';
+import { oddsWhy, planOdds, type OddsReply } from '../lib/planOdds';
+import { explain } from '../lib/explain';
+import { thinLabels } from '../lib/chartLabels';
 import { SideStrength } from '../components/SideStrength';
 import { InstrumentPicker } from '../components/InstrumentPicker';
 import { Stamp } from '../components/Stamp';
@@ -64,9 +70,13 @@ interface PlanLite {
   stop: number;
   t1: { price: number } | null;
   t2: { price: number } | null;
+  tooFar?: boolean;
   /** when the server first held this plan today (ms), live day only */
   held?: { since: number } | null;
 }
+/** the "Where it may turn" layer: for the nearest zones, how often price got that far and how often such a level turned it back (past frequencies) */
+interface RxZone { price: number; distPct: number; reach: { n: number; pct: number | null }; hold: { n: number; pct: number | null; kind: string } | null }
+interface RxView { name: string; days: number; up: RxZone[]; down: RxZone[] }
 interface ZoneLite {
   price: number;
   strength: number;
@@ -87,6 +97,7 @@ const LAYER_DEFS = [
   ['zones', 'Support / resistance'],
   ['trade', 'Trade plan'],
   ['prob', 'Level odds'],
+  ['react', 'Reach chance'],
   ['fut', 'Futures strip'],
   ['score', 'Score strip'],
   ['events', 'Move markers'],
@@ -98,12 +109,12 @@ export { LAYER_DEFS };
 /** the layers by importance, for the menu: what a trade needs first, then the helpers, then the extras */
 export const LAYER_GROUPS: { title: string; keys: (typeof LAYER_DEFS)[number][0][] }[] = [
   { title: 'Essential', keys: ['trade', 'levels', 'zones', 'dead'] },
-  { title: 'Useful', keys: ['walls', 'range', 'prob', 'score'] },
+  { title: 'Useful', keys: ['react', 'walls', 'range', 'prob', 'score'] },
   { title: 'Extra', keys: ['flow', 'fut', 'events', 'futpanel'] },
 ];
 export const LAYERS_KEY = 'groot.cv.layers';
 function readLayers(): Layers {
-  const all: Layers = { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, fut: true, score: true, events: false, futpanel: false };
+  const all: Layers = { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, react: true, fut: true, score: true, events: false, futpanel: false };
   try {
     return { ...all, ...(JSON.parse(localStorage.getItem(LAYERS_KEY) ?? '{}') as Partial<Layers>) };
   } catch {
@@ -133,6 +144,7 @@ interface ExtraLine {
 export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layersIn, onName, active = false, onActive, showOi = true, short = false, onDetails }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean; embedded?: boolean; layersIn?: Layers; onName?: (n: string) => void; active?: boolean; onActive?: () => void; showOi?: boolean; short?: boolean; onDetails?: () => void }) {
   const [oi, setOi] = useState<OiAnalysis | null>(null);
   const answer = useAnswer(name ?? 'NIFTY 50');
+  const [whyOpen, setWhyOpen] = useState(false);
   const oiSig = useRef({ h: '', changedAt: 0 });
   const [oiStamp, setOiStamp] = useState<{ at: number; changedAt: number } | null>(null);
   const [cons, setCons] = useState<ConsLite | null>(null);
@@ -142,6 +154,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   const layers = layersIn ?? ownLayers;
   const [cmds, setCmds] = useState<string[]>([]);
   const [lp, setLp] = useState<Record<string, number | null> | null>(null);
+  const [rx, setRx] = useState<RxView | null>(null);
   const [fut, setFut] = useState<{ t: string; remark: string; dir: number }[]>([]);
   const futEl = useRef<HTMLCanvasElement>(null);
   const scEl = useRef<HTMLCanvasElement>(null);
@@ -194,6 +207,12 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   // a snapshot time freezes the chart: no live candles on top of it
   const live = ms.open && day === dayFor(sym) && !getSnapshot();
   const stream = useLiveTicks(names[sym] ? [names[sym]] : [], live);
+  // past counts for the plan's own distances, shown on its lines; asked once per plan
+  const oddsQ = useLive<OddsReply>(plan?.t1
+    ? `/insight/entryodds?name=${encodeURIComponent(sym)}&day=${day}${asOfQuery()}&long=${plan.long ? 1 : 0}&price=${plan.entryPx}&entry=${plan.entryPx}&stop=${plan.stop}&t1=${plan.t1.price}${plan.t2 ? `&t2=${plan.t2.price}` : ''}`
+    : '/health', 900000); // no plan: nothing to count
+  const oddsReply = oddsQ.data;
+  const oddsNote = oddsWhy(oddsReply, oddsQ.err);
   const tick = names[sym] ? stream.ticks[names[sym]!] : undefined;
   // the official previous close (the daily candle), the figure the broker measures the day's change from
   const [prevDay, setPrevDay] = useState<{ key: string; close: number } | null>(null);
@@ -349,10 +368,11 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     part<FutData>(`/futures?${q}`, (f) => setFutNow(f.name === sym && f.quote ? f : null));
     part<DailyView>(`/insight/daily?${q}`, (v) => setDaily(v.name === sym ? v : null));
     part<Record<string, number | null>>(`/levelprob?${q}`, setLp);
+    if (layers.react) part<RxView>(`/reaction?${q}`, (r) => setRx(r.name === sym ? r : null));
     part<{ points: { t: string; remark: string; dir: number }[] }>(`/futures/series?${q}`, (r) => setFut(r.points ?? []));
     part<{ points: { t: string; total: number }[] }>(`/scoreseries?${q}`, (r) => setSc(r.points));
     if (layers.events) part<{ name: string; markers: Marker[] }>(`/insight/markers?${q}`, (r) => setMoves(r.name === sym ? r.markers ?? [] : []));
-  }, [sym, day, layers.events, again]);
+  }, [sym, day, layers.events, layers.react, again]);
   useEffect(() => { setMoves([]); setNote([]); setHover(null); setFutNow(null); setDaily(null); setDailyOpen(false); }, [sym, day]);
   // the markers sit on the candle where the change happened: arrows for a direction, a dot for a headline
   useEffect(() => {
@@ -415,17 +435,32 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     }
     if (plan && layers.trade) {
       const c = idle ? css('--muted') : plan.long ? css('--up') : css('--dn');
-      out.push({ price: plan.entryPx, title: `ENTRY ${nfi(plan.entryPx)}`, color: c });
-      out.push({ price: plan.stop, title: `EXIT ${nfi(plan.stop)}`, color: idle ? css('--muted') : css('--dn'), dashed: true });
-      if (plan.t1) out.push({ price: plan.t1.price, title: `TARGET 1 ${nfi(plan.t1.price)}`, color: idle ? css('--muted') : css('--up'), dashed: true });
-      if (plan.t2) out.push({ price: plan.t2.price, title: `TARGET 2 ${nfi(plan.t2.price)}`, color: idle ? css('--muted') : css('--up'), dashed: true });
+      const po = planOdds(oddsReply, Math.abs(plan.entryPx - plan.stop));
+      out.push({ price: plan.entryPx, title: `ENTRY ${nfi(plan.entryPx)}${plan.tooFar ? ' · TOO FAR' : po ? ` · odds ${po.entry}` : plan.t1 ? ` · odds n/a: ${oddsNote}` : ' · no target'}`, color: c });
+      out.push({ price: plan.stop, title: `EXIT ${nfi(plan.stop)}${po ? ` · ${po.stop}% hit` : ''}`, color: idle ? css('--muted') : css('--dn'), dashed: true });
+      if (plan.t1) out.push({ price: plan.t1.price, title: `TARGET 1 ${nfi(plan.t1.price)}${po ? ` · ${po.t1}% hit` : ''}`, color: idle ? css('--muted') : css('--up'), dashed: true });
+      if (plan.t2) out.push({ price: plan.t2.price, title: `TARGET 2 ${nfi(plan.t2.price)}${po && po.t2 != null ? ` · ${po.t2}% hit` : ''}`, color: idle ? css('--muted') : css('--up'), dashed: true });
     }
     if (layers.zones) {
       // the strongest zones only (strength 3 or more), so the chart stays readable
       for (const z of zones) if (z.strength >= 3) out.push({ price: z.price, title: `Zone ${'●'.repeat(Math.min(5, Math.round(z.strength)))}`, color: css('--accent'), dashed: true });
     }
+    if (rx && layers.react) {
+      // plain words: the arrow says above or below, the % is how often price got that far on past days
+      const odds = (z: RxZone): string => `${z.reach.pct == null ? '?' : `${z.reach.pct}%`} reach${z.hold && z.hold.pct != null ? `, ${z.hold.pct}% turn` : z.hold && (z.hold.kind === 'OI wall' || z.hold.kind === 'Max pain') && z.hold.n < 8 ? `, turn ${z.hold.n}/8 recorded` : ''}`;
+      const lab = (z: RxZone, up: boolean): string => `${up ? '▲' : '▼'} ${nfi(z.price)} · ${odds(z)}`;
+      // a zone that sits on a line already drawn (entry, target, wall...) adds its figures to that label instead of drawing a second one on top
+      const put = (z: RxZone, up: boolean): void => {
+        const same = out.find((l) => Math.abs(l.price - z.price) <= z.price * 0.0003);
+        // a plan line already carries its own figure; a second percentage beside it would only confuse
+        if (same) same.title = /^(ENTRY|EXIT|TARGET)/.test(same.title) && /hit|odds|no target|TOO FAR/.test(same.title) ? same.title : `${same.title} · ${odds(z)}`;
+        else out.push({ price: z.price, title: lab(z, up), color: css(up ? '--dn' : '--up'), dashed: true });
+      };
+      rx.up.forEach((z) => put(z, true));
+      rx.down.forEach((z) => put(z, false));
+    }
     return out;
-  }, [oi, cons, plan, zones, lp, layers.prob, layers.walls, layers.dead, layers.range, layers.trade, layers.zones, dark, idle]);
+  }, [rx, layers.react, oi, cons, plan, zones, lp, layers.prob, layers.walls, layers.dead, layers.range, layers.trade, layers.zones, dark, idle, oddsReply, oddsNote]);
 
   // OI flow drawn on the chart: the change in call OI (red) and put OI (green) at each strike today, growing left from the price axis
   useEffect(() => {
@@ -650,6 +685,9 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     const cv = lbEl.current;
     if (!host || !cv) return;
     let lastKey = '';
+    // pointing at (or tapping) a label with "+n" lists every line it stands for
+    let point: { x: number; y: number } | null = null;
+    let boxes: { x: number; y: number; w: number; all: string[]; color: string }[] = [];
     const draw = (): void => {
       const cs = candleS.current;
       const c = chart.current;
@@ -657,22 +695,14 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       const w = host.clientWidth;
       const h = host.clientHeight;
       const axisW = c.priceScale('right').width();
-      const items = labels.current
+      const placed = labels.current
         .map((l) => ({ ...l, y: cs.priceToCoordinate(l.price) }))
         .filter((l) => l.y != null && l.y > 6 && l.y < h - 30)
-        .map((l) => ({ ...l, y: l.y as number }))
-        .sort((a, b) => a.y - b.y);
-      // too many labels bury the candles: the plan labels always stay, the rest are the ones nearest the price (the other lines stay drawn, just unlabelled)
+        .map((l) => ({ ...l, y: l.y as number }));
+      // too many labels bury the candles: nearby ones share a label and only those nearest the price are named
       const lastY = lastClose.current ? cs.priceToCoordinate(lastClose.current) : null;
-      const cap = h < 420 ? 7 : 11;
-      if (lastY != null && items.length > cap) {
-        const must = { has: (t: string) => /^(ENTRY|EXIT|TARGET) /.test(t) };
-        const rest = items.filter((i) => !must.has(i.title)).sort((a, b) => Math.abs(a.y - lastY) - Math.abs(b.y - lastY));
-        const room = Math.max(3, cap - items.filter((i) => must.has(i.title)).length);
-        const keep = new Set(rest.slice(0, room));
-        for (let i = items.length - 1; i >= 0; i--) if (!must.has(items[i]!.title) && !keep.has(items[i]!)) items.splice(i, 1);
-      }
-      const key = `${w}|${h}|${host.offsetTop}|${axisW}|${items.map((i) => `${i.title}${Math.round(i.y)}`).join(',')}|${dark}`;
+      const items = thinLabels(placed, lastY, w < 700, h < 420);
+      const key = `${w}|${h}|${host.offsetTop}|${axisW}|${items.map((i) => `${i.title}${Math.round(i.y)}`).join(',')}|${dark}|${point ? `${Math.round(point.x)},${Math.round(point.y)}` : ''}`;
       if (key === lastKey) return;
       lastKey = key;
       const dpr = window.devicePixelRatio || 1;
@@ -699,6 +729,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       const want = Math.min(40, Math.ceil((widest + 14) / sp));
       if (Math.abs((c.timeScale().options().rightOffset ?? 0) - want) > 1) c.timeScale().applyOptions({ rightOffset: want });
       lbWidth.current = widest;
+      boxes = [];
       items.forEach((it, i) => {
         const y = pos[i]!;
         const tw = g.measureText(it.title).width + 10;
@@ -716,11 +747,44 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         g.fillRect(x, y - 7, tw, 14);
         g.fillStyle = '#fff';
         g.fillText(it.title, x + 5, y + 0.5);
+        if (it.all.length > 1) boxes.push({ x, y, w: tw, all: it.all, color: it.color });
       });
+      const at = point;
+      const hit = at ? boxes.find((b) => at.x >= b.x - 4 && at.x <= b.x + b.w + 4 && Math.abs(at.y - b.y) <= 10) : undefined;
+      if (hit) {
+        const bw = hit.all.reduce((m, t) => Math.max(m, g.measureText(t).width), 0) + 14;
+        const bh = hit.all.length * 16 + 6;
+        const bx = Math.max(2, hit.x + hit.w - bw);
+        const by = Math.max(2, Math.min(h - bh - 2, hit.y + 9));
+        g.fillStyle = css('--surface');
+        g.strokeStyle = hit.color;
+        g.fillRect(bx, by, bw, bh);
+        g.strokeRect(bx, by, bw, bh);
+        g.fillStyle = css('--text');
+        hit.all.forEach((t, k) => g.fillText(t, bx + 7, by + 11 + k * 16));
+      }
     };
     draw();
+    const move = (e: PointerEvent): void => {
+      const r = host.getBoundingClientRect();
+      point = { x: e.clientX - r.left, y: e.clientY - r.top };
+      draw();
+    };
+    const leave = (e: PointerEvent): void => {
+      if (e.pointerType !== 'mouse') return; // a tap keeps the list open until the next tap
+      point = null;
+      draw();
+    };
+    host.addEventListener('pointermove', move, true);
+    host.addEventListener('pointerdown', move, true);
+    host.addEventListener('pointerleave', leave);
     const t = window.setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 300);
-    return () => window.clearInterval(t);
+    return () => {
+      window.clearInterval(t);
+      host.removeEventListener('pointermove', move, true);
+      host.removeEventListener('pointerdown', move, true);
+      host.removeEventListener('pointerleave', leave);
+    };
   }, [lbVer, dark]);
 
   // draw the data
@@ -731,7 +795,13 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     cs.setData(candles.map((k) => ({ time: toTime(k[0]), open: k[1], high: k[2], low: k[3], close: k[4] })));
     const hasVol = candles.some((k) => k[5] > 0); // indices carry no volume: draw no volume bars
     vs.setData(hasVol ? candles.map((k) => ({ time: toTime(k[0]), value: k[5], color: k[4] >= k[1] ? css('--up-soft') : css('--dn-soft') })) : []);
-    if (candles.length) chart.current?.timeScale().fitContent();
+    if (candles.length) {
+      const ts = chart.current?.timeScale();
+      ts?.fitContent();
+      // room for the markers of the first candle (the 9:15 zone) at the left edge
+      const vr = ts?.getVisibleLogicalRange();
+      if (ts && vr) ts.setVisibleLogicalRange({ from: vr.from - 1.5, to: vr.to });
+    }
     const l = candles[candles.length - 1];
     lastC.current = l ? { time: toTime(l[0]), open: l[1], high: l[2], low: l[3], close: l[4] } : null;
   }, [candles, dark]);
@@ -817,12 +887,28 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
           </p>
         </div>
         <div className="cv-chips">
-          {cons && <span className={`call ${cons.outcome.includes('LONG') ? 'up' : cons.outcome.includes('SHORT') ? 'dn' : 'flat'}`}>{cons.outcome}</span>}
+          {cons && (() => { const st = stance(cons as never); return st ? <span className={`call ${st.tone}`} title={`${st.hint} (the app's call: ${cons.outcome})`}>{st.label}</span> : <span className={`call ${cons.outcome.includes('LONG') ? 'up' : cons.outcome.includes('SHORT') ? 'dn' : 'flat'}`}>{cons.outcome}</span>; })()}
           <SideStrength cons={cons} compact />
           {cons && <span className={`num score-chip ${tone(cons.score.score.total)}`}>score {signed(cons.score.score.total, 2)}</span>}
           {cons?.deadZoneBand && !cons.deadZoneBand.broken && !/dead zone/i.test(cons.outcome) && <span className="chip-dz">dead zone</span>}
           {!plan && <span className="chip-noplan" title="A plan needs the option chain and a clear direction. It appears here and on the chart when ready.">no plan yet</span>}
           {onDetails && answer && <button type="button" className={`entry-chip ${answer.tone}`} onClick={onDetails} title={`${answer.title}. ${answer.text}`}>{shortAnswer(answer)}</button>}
+        </div>
+        <div className="why-wrap">
+          <IconButton icon="info" label="What is happening on this chart, in plain words" on={whyOpen} onClick={() => setWhyOpen((v) => !v)} />
+          {whyOpen && createPortal(
+            <div className="why-back" onClick={() => setWhyOpen(false)}>
+            <div className="why-pop" role="dialog" aria-label="What is happening" onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="why-x" onClick={() => setWhyOpen(false)} aria-label="Close">×</button>
+              <h3 className="why-title">{sym}: what is happening</h3>
+              {explain({ label: sym, stance: cons ? stance(cons as never) : null, families: ((cons as { families?: { name: string; dir: number }[] } | null)?.families) ?? [], score: cons?.score.score.total ?? null, price: px ?? null, plan: plan ? { long: plan.long, entryPx: plan.entryPx, stop: plan.stop, t1: plan.t1?.price ?? null, t2: plan.t2?.price ?? null } : null, answer, deadZone: !!cons?.deadZoneBand && !cons.deadZoneBand.broken }).map((p) => (
+                <section key={p.h}><h4>{p.h}</h4>{p.lines.map((l, k) => <p key={k}>{l}</p>)}</section>
+              ))}
+              <small className="muted">A reading of the app's rules. Not advice; nothing is ever traded for you.</small>
+            </div>
+            </div>,
+            document.body,
+          )}
         </div>
         <IconButton icon="eye" label="Insights: position size, option ticket, OI movie, days like today, what changed" onClick={() => setInsight('size')} />
         <div className="quote-block">
@@ -844,7 +930,6 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         {plan ? (
           <>
             <b>{plan.long ? 'LONG' : 'SHORT'} plan{cons && /^WAIT/.test(cons.outcome) ? ' (not active: the call is WAIT)' : ''}</b>
-            {plan.held?.since ? <span className="muted" title="The time this plan was first made today. It stays fixed until the direction flips or price reaches its stop or first target.">made {new Date(plan.held.since + 19800000).toISOString().slice(11, 16)}</span> : null}
             {px != null && (() => {
               const over = planOver({ long: plan.long, price: px, stop: plan.stop, t1: plan.t1?.price ?? null });
               const dir = plan.long ? 1 : -1;
@@ -880,6 +965,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
             candle: (() => { const k = dayCandles[dayCandles.length - (live ? 2 : 1)]; return k ? { open: k[1], high: k[2], low: k[3], close: k[4] } : null; })(),
             deadZone: !!cons?.deadZoneBand && !cons.deadZoneBand.broken,
             guard,
+            tooFar: plan.tooFar,
           }}
         />
       )}

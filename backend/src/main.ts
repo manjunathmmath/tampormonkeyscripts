@@ -36,6 +36,11 @@ import { ConsensusService } from './marketdata/consensus.js';
 import { LevelProbService } from './marketdata/levelProb.js';
 import { VerdictService } from './marketdata/verdict.js';
 import { IndexWeightsService } from './marketdata/indexWeights.js';
+import { MCX_EXPECTED_SLOTS, Recorder } from './marketdata/recorder.js';
+import { ReactionService } from './marketdata/reaction.js';
+import { telegramHtml } from './marketdata/telegramFormat.js';
+import { ScorecardService } from './marketdata/scorecard.js';
+import { buildEntities, buildMcxEntities } from './marketdata/recorderParts.js';
 import { MarketService } from './marketdata/market.js';
 import { HolidayService } from './marketdata/holidays.js';
 import { DecisionService } from './marketdata/decisions.js';
@@ -305,6 +310,7 @@ async function main(): Promise<void> {
   const outlookSvc = new OutlookService({
     strat: async (r) => (await predictSvc.load(r).catch(() => null))?.strat ?? null,
     holidays, score, oi, history, tokens: tokensAll, consensus: consensusSvc, liveContext: liveCtx,
+    wideStop: () => settings.bool('wide_stop'),
     finalVerdict: async (r) => {
       const v = await decisions.finalVerdict(r);
       return { dir: v.dir, conf: v.conf };
@@ -474,6 +480,7 @@ async function main(): Promise<void> {
     today: () => new Date(Date.now() + 19800000).toISOString().slice(0, 10),
     outlookOn: () => settings.bool('outlook_alert'),
     holdMin: () => settings.num('alert_hold_min') ?? 15,
+    planEventsOn: () => settings.bool('tg_plan'),
     entryNames: () => [
       ...['NIFTY 50', 'NIFTY BANK', 'SENSEX'].map((name) => ({ name, mcx: false })),
       ...['GOLDM', 'SILVERM', 'CRUDEOILM', 'NATGASMINI'].filter((n) => isCommodity(book, n)).map((name) => ({ name, mcx: true })),
@@ -483,7 +490,7 @@ async function main(): Promise<void> {
       const tok = String(settings.get('telegram_bot_token') || '');
       const chat = String(settings.get('telegram_chat_id') || '');
       if (!settings.bool('alerts_telegram') || !tok || !chat) return;
-      await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text }) });
+      await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text: telegramHtml(/^\p{Extended_Pictographic}/u.test(text) ? text : `${/SHORT COVERING|LONG UNWINDING/.test(text) ? '⚠️ ' : '🎯 '}${text}`), parse_mode: 'HTML' }) });
     },
   });
   // ── your own price levels, checked against the live feed ──
@@ -587,7 +594,7 @@ async function main(): Promise<void> {
     if (!tok) return { ok: false, why: 'The Telegram bot token is not set in Settings.' };
     if (!chat) return { ok: false, why: 'The Telegram chat id is not set in Settings.' };
     try {
-      const r = await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text: text.slice(0, 4000) }), signal: AbortSignal.timeout(15000) });
+      const r = await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text: telegramHtml(text), parse_mode: 'HTML' }), signal: AbortSignal.timeout(15000) });
       if (r.ok) return { ok: true };
       const j = (await r.json().catch(() => null)) as { description?: string } | null;
       const d = j?.description ?? `HTTP ${r.status}`;
@@ -750,6 +757,7 @@ async function main(): Promise<void> {
   const alertTimer = setInterval(() => {
     void runBackground(() => alertSvc.tick()).catch(() => undefined);
     void runBackground(() => alertSvc.entryTick()).catch(() => undefined);
+    void runBackground(() => alertSvc.planTick()).catch(() => undefined);
     void runBackground(() => trackingSvc.tick()).catch(() => undefined);
   }, 60_000);
   alertTimer.unref();
@@ -818,8 +826,70 @@ async function main(): Promise<void> {
     previousDay: (day) => previousDayFor('NIFTY 50', day, holidays()),
     day: () => (settings.get('current_day_date') as string) || sessionSvc.nseDay(),
   });
+  const reactionSvc = new ReactionService({ history, tokens: tokensAll, levels: (r) => outlookSvc.levels(r), recorded: (name, before) => recorder.marks(name, before) });
   const indexOddsSvc = new IndexOddsService({ tokens: () => universe, history, store });
+  // saves what the app reads at every 5-minute slot while NSE trades (indices, the top weighted stocks, the market) as training data for a later model
+  const recorder = new Recorder({
+    dir: join(cfg.DATA_DIR, 'ai'),
+    version,
+    store,
+    log,
+    clock: () => {
+      const nowMs = Date.now();
+      const t = new Date(nowMs + 19800000).toISOString();
+      return { open: !!book && !!tokens.validToken() && sessionSvc.nseTicking() && syncDay() === t.slice(0, 10), day: t.slice(0, 10), time: t.slice(11, 16), nowMs };
+    },
+    entities: (day) =>
+      buildEntities({
+        score, consensus: consensusSvc, levelProb, oi, futures, decisions, outlook: outlookSvc, liveContext: { read: (r) => lxSvc.read(r) },
+        dailyView: dailyViewSvc, market, predict: predictSvc, indexSync: indexSyncSvc,
+        stocks: () => [...new Set((['NIFTY 50', 'NIFTY BANK'] as const).flatMap((ix) => Object.entries(indexWeights.get()?.top10?.[ix] ?? {}).sort((x, y) => y[1] - x[1]).slice(0, 10).map(([n]) => n)))],
+      }, day),
+  });
+  // the commodity recorder: GOLDM, SILVERM, CRUDEOILM and the other listed MCX futures, every 5 minutes from 09:05 to 23:55, in its own folder
+  const recorderMcx = new Recorder({
+    dir: join(cfg.DATA_DIR, 'ai', 'mcx'),
+    version,
+    store,
+    log,
+    window: [9 * 60 + 5, 23 * 60 + 55],
+    expected: MCX_EXPECTED_SLOTS,
+    switchKey: 'recorder.mcx.on',
+    clock: () => {
+      const nowMs = Date.now();
+      const t = new Date(nowMs + 19800000).toISOString();
+      const day = (settings.get('mcx_current_day_date') as string) || sessionSvc.mcxDay();
+      return { open: !!book && !!tokens.validToken() && sessionSvc.mcxTicking() && day === t.slice(0, 10), day: t.slice(0, 10), time: t.slice(11, 16), nowMs };
+    },
+    entities: (day) =>
+      buildMcxEntities({
+        score, consensus: consensusSvc, levelProb, oi, futures, decisions, outlook: outlookSvc, liveContext: { read: (r) => lxSvc.read(r) },
+        dailyView: dailyViewSvc, market, predict: predictSvc, indexSync: indexSyncSvc, stocks: () => [],
+        commodity: { levels: (r) => commodity.levels(r) }, commodities: () => commodity.names().filter((n) => ['GOLDM', 'SILVERM', 'CRUDEOILM'].includes(n)),
+      }, day),
+  });
+  setInterval(() => void recorderMcx.tick().catch((e: Error) => log.warn({ err: { message: e.message } }, 'mcx recorder tick failed')), 20_000).unref();
+  // the date the "Wider minimum stop" setting last changed, so the scorecard can say which plans used which rule
+  const planRules = (): { wideStop: boolean; since: string } => {
+    const on = settings.bool('wide_stop');
+    const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+    const saved = store.get<{ on: boolean; since: string }>('rules.wideStop');
+    if (!saved || saved.on !== on) {
+      // the date this build first ran, or the date the switch changed: earlier plans were made under the other rule
+      const first = today;
+      store.set('rules.wideStop', { on, since: first });
+      return { wideStop: on, since: first };
+    }
+    return { wideStop: saved.on, since: saved.since };
+  };
+  const scorecardSvc = new ScorecardService({
+    recorder, history, tokens: tokensAll, rules: planRules,
+    now: () => { const t = new Date(Date.now() + 19800000).toISOString(); return { day: t.slice(0, 10), time: t.slice(11, 16) }; },
+  });
+  setInterval(() => void recorder.tick().catch((e: Error) => log.warn({ err: { message: e.message } }, 'recorder tick failed')), 20_000).unref();
   const app = buildApp({
+    scorecard: scorecardSvc,
+    recorderMcx,
     indexOdds: indexOddsSvc,
     futFlow: futFlowSvc,
     dailyView: dailyViewSvc,
@@ -879,6 +949,8 @@ async function main(): Promise<void> {
     },
     positionsSvc,
     journal,
+    recorder,
+    reaction: reactionSvc,
     priceAlerts,
     gapStats: () => ({ days: gapLog.days(), ...analyseGaps(gapLog.read(), {}) }),
     expiryPref: expiryPrefOf,

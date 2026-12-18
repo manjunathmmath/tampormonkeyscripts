@@ -25,7 +25,7 @@ const SEL = 'groot.desk.name';
 const MINE = 'groot.desk.mine';
 const LOWER = ['OI', 'Chain', 'Futures', 'Levels', 'Signals', 'Positions'] as const;
 const SIDE = ['Entry', 'Plan', 'Gates', 'Positional'] as const;
-const STANDARD: Layers = { levels: true, walls: true, flow: false, range: true, dead: true, zones: true, trade: true, prob: true, fut: false, score: false, events: false, futpanel: false };
+const STANDARD: Layers = { levels: true, walls: true, flow: false, range: true, dead: true, zones: true, trade: true, prob: true, react: true, fut: false, score: false, events: false, futpanel: false };
 const isIndex = (n: string): boolean => INDICES.includes(n);
 
 const read = <T,>(k: string, d: T): T => {

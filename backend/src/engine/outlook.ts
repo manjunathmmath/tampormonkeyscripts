@@ -9,6 +9,11 @@ import { marketProfile } from './verdict.js';
 export const SR_TOL = 0.12;
 export const OL_NEAR_PCT = 0.15;
 export const OL_STOP_BUF_PCT = 0.12;
+/** the smallest stop, in average 5-minute candle ranges, when "Wider minimum stop" is on (otherwise one range) */
+export const OL_WIDE_STOP_RANGES = 2.5;
+/** a waiting entry farther than this many times the risk, and more than this percent of price, is marked too far */
+export const OL_FAR_RISKS = 3;
+export const OL_FAR_PCT = 0.5;
 export const OL_MIN_STRENGTH = 2;
 export const OL_HOLD_MIN = 4;
 export const OL_HOLD_TOL_PCT = 0.15;
@@ -150,6 +155,8 @@ export interface Plan {
   rr: number | null;
   widened?: boolean;
   capped?: boolean;
+  /** the entry is so far from price that it is not worth watching for now */
+  tooFar?: boolean;
   held?: { since: number; pending: { zonePx: number; due: number } | null };
   heldNote?: string;
 }
@@ -207,6 +214,8 @@ export interface OutlookInputs {
   hold?: { map: HoldMap; now: number; active: boolean; day?: string };
   /** only the comparison with the old userscript turns this on: it allowed a target the price had already passed, and set no smallest stop before the third candle */
   originalTargets?: boolean;
+  /** Settings "Wider minimum stop": the stop is at least OL_WIDE_STOP_RANGES ranges and a plan with no level ahead still gets targets */
+  wideStop?: boolean;
 }
 
 /** `_gtbOlStabilise`: the first plan of the day for a name and direction is held until price reaches its stop or target 1, the direction flips, or a different entry zone has shown for OL_HOLD_MIN minutes. */
@@ -318,9 +327,10 @@ export function outlook(i: OutlookInputs): Outlook {
         let atr = 0;
         for (let k = ocs.length - on; k < ocs.length; k++) atr += parseFloat(String(ocs[k]![2])) - parseFloat(String(ocs[k]![3]));
         atr /= on;
-        if (atr > 0 && P.risk < atr) {
-          P.stop = long ? entryPx - atr : entryPx + atr;
-          P.risk = atr;
+        const least = atr * (i.wideStop ? OL_WIDE_STOP_RANGES : 1);
+        if (atr > 0 && P.risk < least) {
+          P.stop = long ? entryPx - least : entryPx + least;
+          P.risk = least;
           P.widened = true;
         }
         // pulled in only when the nearer target is still ahead of the price
@@ -339,7 +349,18 @@ export function outlook(i: OutlookInputs): Outlook {
           P.rr = P.risk > 0 ? P.reward / P.risk : null;
         }
       }
+      // no level to aim for: two and three times the risk, when that is still ahead of the price
+      if (i.wideStop && !P.t1 && P.risk > 0 && ahead(long ? entryPx + 2 * P.risk : entryPx - 2 * P.risk)) {
+        const at = (x: number): PlanZone => ({ price: long ? entryPx + x * P.risk : entryPx - x * P.risk, items: [], n: 0, strength: 0, loP: long ? entryPx + x * P.risk : entryPx - x * P.risk, hiP: long ? entryPx + x * P.risk : entryPx - x * P.risk });
+        P.t1 = at(2);
+        P.t2 = at(3);
+        P.reward = 2 * P.risk;
+        P.rr = 2;
+        P.capped = true;
+      }
       if (i.hold) stabilise(i.name, P, !!i.forceDir && !natural, spot, near, i.hold);
+      const gap = Math.abs(P.entryPx - spot);
+      if (!i.originalTargets && !P.atLevel && gap > OL_FAR_RISKS * P.risk && gap > (spot * OL_FAR_PCT) / 100) P.tooFar = true;
     }
   } else {
     out.range = { sup: below.filter(strong)[0] || below[0] || null, res: above.filter(strong)[0] || above[0] || null };

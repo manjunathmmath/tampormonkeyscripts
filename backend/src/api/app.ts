@@ -265,6 +265,11 @@ export interface AppDeps {
   mcxCalc?: McxCalcService;
   positionsSvc?: { load(): Promise<unknown> };
   journal?: import('../marketdata/journal.js').JournalService;
+  recorder?: import('../marketdata/recorder.js').Recorder;
+  /** the commodity recorder (09:05 to 23:55); the routes take ?session=mcx */
+  recorderMcx?: import('../marketdata/recorder.js').Recorder;
+  scorecard?: { view(): Promise<unknown> };
+  reaction?: import('../marketdata/reaction.js').ReactionService;
   priceAlerts?: import('../marketdata/priceAlerts.js').PriceAlertService;
   heatmap?: () => unknown;
   gapStats?: () => unknown;
@@ -309,7 +314,7 @@ export interface AppDeps {
 
 const PUBLIC = new Set(['/health/ping', '/auth/kite/start', '/auth/kite/callback']);
 /** Paths that belong to the API. Everything else is the frontend (static files and client-side routes), which is public: it holds no data. */
-const API_PREFIXES = ['/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/journal', '/pricealerts', '/heatmap', '/insight', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
+const API_PREFIXES = ['/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/journal', '/recorder', '/scorecard', '/reaction', '/pricealerts', '/heatmap', '/insight', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
 const isApiPath = (p: string): boolean => API_PREFIXES.some((x) => p === x || p.startsWith(x + '/'));
 
 /** Builds the HTTP API. Read-only: there is no route that places or changes an order. */
@@ -653,6 +658,16 @@ export function buildApp(d: AppDeps): FastifyInstance {
     if (!day) return reply.code(400).send({ error: 'day is required' });
     const asOf = q.asOf && /^\d{2}:\d{2}$/.test(q.asOf) ? q.asOf : undefined;
     return d.decisions.finalVerdict({ name: q.name, day, asOf });
+  });
+
+  app.get('/reaction', async (req, reply) => {
+    if (!d.reaction) return reply.code(503).send({ error: 'reaction_not_available' });
+    const q = req.query as { name?: string; day?: string; asOf?: string };
+    if (!q.name) return reply.code(400).send({ error: 'name is required' });
+    const day = dayOk(q.day) ? q.day : d.defaultDay?.() ?? d.scan?.defaultDay();
+    if (!day) return reply.code(400).send({ error: 'day is required' });
+    const asOf = q.asOf && /^\d{2}:\d{2}$/.test(q.asOf) ? q.asOf : undefined;
+    return d.reaction.load({ name: q.name, day, asOf });
   });
 
   app.get('/levels', async (req, reply) => {
@@ -1059,11 +1074,12 @@ export function buildApp(d: AppDeps): FastifyInstance {
 
   app.get('/insight/entryodds', async (req, reply) => {
     if (!d.entryOdds) return reply.code(503).send({ error: 'entry_odds_not_available' });
-    const q = req.query as { name?: string; day?: string; asOf?: string; long?: string; price?: string; entry?: string; stop?: string; t1?: string };
+    const q = req.query as { name?: string; day?: string; asOf?: string; long?: string; price?: string; entry?: string; stop?: string; t1?: string; t2?: string };
     const r = insightReq(q);
     const [price, entry, stop, t1] = [q.price, q.entry, q.stop, q.t1].map(Number);
     if (!r || ![price, entry, stop, t1].every((x) => Number.isFinite(x) && x! > 0)) return reply.code(400).send({ error: 'name, day, price, entry, stop and t1 are required' });
-    return d.entryOdds.load({ ...r, long: q.long === '1', price: price!, entry: entry!, stop: stop!, t1: t1! });
+    const t2 = Number(q.t2);
+    return d.entryOdds.load({ ...r, long: q.long === '1', price: price!, entry: entry!, stop: stop!, t1: t1!, ...(Number.isFinite(t2) && t2 > 0 ? { t2 } : {}) });
   });
 
   app.get('/insight/daily', async (req, reply) => {
@@ -1241,6 +1257,55 @@ export function buildApp(d: AppDeps): FastifyInstance {
     if (!d.priceAlerts) return reply.code(503).send({ error: 'price_alerts_not_available' });
     if (!d.priceAlerts.remove((req.query as { id?: string }).id ?? '')) return reply.code(404).send({ error: 'no such alert' });
     return { ok: true };
+  });
+
+  app.get('/scorecard', async (_req, reply) => {
+    if (!d.scorecard) return reply.code(503).send({ error: 'scorecard_not_available' });
+    return d.scorecard.view();
+  });
+
+  // the recorder: what is saved for the model, and the files to download (?session=mcx for the commodity recorder)
+  const recOf = (req: { query?: unknown }): import('../marketdata/recorder.js').Recorder | undefined =>
+    (req.query as { session?: string } | undefined)?.session === 'mcx' ? d.recorderMcx : d.recorder;
+  app.get('/recorder/status', async (req, reply) => {
+    const r = recOf(req);
+    if (!r) return reply.code(503).send({ error: 'recorder_not_available' });
+    return r.status();
+  });
+  app.post('/recorder/enabled', async (req, reply) => {
+    const r = recOf(req);
+    if (!r) return reply.code(503).send({ error: 'recorder_not_available' });
+    r.setEnabled(!!((req.body ?? {}) as { on?: boolean }).on);
+    return r.status();
+  });
+  app.post('/recorder/now', async (req, reply) => {
+    const r = recOf(req);
+    if (!r) return reply.code(503).send({ error: 'recorder_not_available' });
+    const t = new Date(now() + 19800000).toISOString();
+    const hm = t.slice(11, 16);
+    const m = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+    const slot = `${String(Math.floor((m - (m % 5)) / 60)).padStart(2, '0')}:${String((m - (m % 5)) % 60).padStart(2, '0')}`;
+    if (!r.inWin(slot)) return reply.code(409).send({ error: (req.query as { session?: string }).session === 'mcx' ? 'Outside the recording window (09:05 to 23:55 IST).' : 'Outside the recording window (09:20 to 15:30 IST).' });
+    return r.record(t.slice(0, 10), slot);
+  });
+  app.get('/recorder/latest', async (req, reply) => {
+    const r = recOf(req);
+    if (!r) return reply.code(503).send({ error: 'recorder_not_available' });
+    const day = String((req.query as { day?: string }).day ?? '');
+    return { day, rows: r.latest(day) };
+  });
+  app.get('/recorder/file', async (req, reply) => {
+    const r = recOf(req);
+    if (!r) return reply.code(503).send({ error: 'recorder_not_available' });
+    const q = req.query as { day?: string; format?: string; session?: string };
+    const day = String(q.day ?? '');
+    const text = r.read(day);
+    if (text == null) return reply.code(404).send({ error: 'no recording for that day' });
+    const csv = q.format === 'csv';
+    const { toCsv } = await import('../marketdata/recorder.js');
+    reply.header('Content-Type', csv ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8');
+    reply.header('Content-Disposition', `attachment; filename="groot-${q.session === 'mcx' ? 'mcx-' : ''}${day}.${csv ? 'csv' : 'jsonl'}"`);
+    return csv ? toCsv(text) : text;
   });
 
   app.get('/journal', async (_req, reply) => {
