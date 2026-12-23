@@ -38,3 +38,24 @@ describe('recorded levels', () => {
     expect(recordedHoldRates([{ candles: rising, marks: [{ t: '09:30', res: 105 }] }])['OI wall'].res).toEqual({ n: 0, hit: 0 });
   });
 });
+
+import { retraceLeg } from '../src/engine/reaction.js';
+describe('retracement levels', () => {
+  const c = (h: number, l: number): [string, number, number, number, number, number] => ['2026-12-10T09:15:00+0530', l, h, l, h, 1];
+  it('measures pullbacks from the high of an up-move and keeps only levels not yet passed', () => {
+    const day = [c(101, 100), c(103, 101), c(106, 103), c(110, 106), c(120, 110), c(130, 120)];
+    const leg = retraceLeg(day as never, 125, 2)!;
+    expect(leg.up).toBe(true);
+    expect(leg.levels.map((l) => l.pct)).toEqual([38, 50, 62]);
+    expect(Math.round(leg.levels[1]!.price)).toBe(115);
+    // price already below the 38% level: that one is gone
+    expect(retraceLeg(day as never, 117, 2)!.levels.map((l) => l.pct)).toEqual([50, 62]);
+  });
+  it('mirrors for a down-move and skips a small leg', () => {
+    const day = [c(130, 129), c(129, 120), c(120, 110), c(110, 106), c(106, 103), c(103, 100)];
+    const leg = retraceLeg(day as never, 105, 2)!;
+    expect(leg.up).toBe(false);
+    expect(leg.levels.every((l) => l.price > 105)).toBe(true);
+    expect(retraceLeg(day as never, 105, 50)).toBeNull();
+  });
+});

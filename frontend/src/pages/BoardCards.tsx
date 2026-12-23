@@ -13,10 +13,11 @@ export const useBoards = () => useLive<BoardsLite>(`/boards?day=${tradingDayNow(
 const dirTone = (d: string): string => (d === 'bull' ? 'up' : d === 'bear' ? 'dn' : 'flat');
 
 /** How strongly four signals (9:15, futures, OI/OBV, composite) agree, pulled towards 50% when volatility is high. Not a measured probability. */
-export function TrendProbCard() {
+export function TrendProbCard({ name }: { name?: string }) {
   const { data: b, err, at, changedAt } = useBoards();
   const [sel, setSel] = useState('NIFTY 50');
-  const t = b?.trend.find((x) => x.name === sel) ?? b?.trend[0];
+  // with a name given the card is for that one index and has no picker
+  const t = b?.trend.find((x) => x.name === (name ?? sel)) ?? (name ? undefined : b?.trend[0]);
   return (
     <Card at={at} changedAt={changedAt} title="Trend probability" sub={t ? t.verdict : undefined}>
       {!b ? (
@@ -25,9 +26,9 @@ export function TrendProbCard() {
         <p className="muted state-note">Not available yet.</p>
       ) : (
         <>
-          <div className="chips" role="tablist" aria-label="Index">
+          {!name && <div className="chips" role="tablist" aria-label="Index">
             {b.trend.map((x) => <button key={x.name} role="tab" aria-selected={t.name === x.name} className={`chip sm ${t.name === x.name ? 'on' : ''}`} onClick={() => setSel(x.name)}>{x.name}</button>)}
-          </div>
+          </div>}
           <div className="tp-stack">
             <div className="tp-gauge"><Gauge value={(t.bullPct - 50) * 0.8} label={t.verdict} /></div>
             <span className={`call big ${t.bullPct >= 52 ? 'up' : t.bullPct <= 48 ? 'dn' : 'flat'}`}>{t.verdict}</span>

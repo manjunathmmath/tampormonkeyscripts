@@ -25,7 +25,33 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
+const sharedGets = new Map<string, { at: number; p: Promise<unknown> }>();
+/**
+ * The same read asked for by several cards at once goes to the server once: the answers of the last 2 seconds are shared.
+ * A caller that leaves (aborts) just stops waiting; the shared request carries on for the others.
+ */
+export function api<T>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
+  if ((init?.method ?? 'GET') !== 'GET') return send<T>(path, init);
+  const now = Date.now();
+  let e = sharedGets.get(path);
+  if (!e || now - e.at > 2000) {
+    const p = send<T>(path);
+    e = { at: now, p };
+    sharedGets.set(path, e);
+    // a failed read is not kept, so the next ask tries again
+    p.catch(() => { if (sharedGets.get(path) === e) sharedGets.delete(path); });
+    if (sharedGets.size > 400) for (const [k, v] of sharedGets) if (now - v.at > 2000) sharedGets.delete(k);
+  }
+  const signal = init?.signal;
+  if (!signal) return e.p as Promise<T>;
+  return new Promise<T>((res, rej) => {
+    if (signal.aborted) return rej(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')), { once: true });
+    (e!.p as Promise<T>).then(res, rej);
+  });
+}
+
+async function send<T>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     signal: init?.signal,
     method: init?.method ?? 'GET',
@@ -42,6 +68,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
     } catch {
       /* not json */
     }
+    if (res.status === 429) msg = 'Too many requests at once. Wait half a minute, then press Refresh.';
     throw new ApiError(res.status, msg, body);
   }
   return (await res.json()) as T;

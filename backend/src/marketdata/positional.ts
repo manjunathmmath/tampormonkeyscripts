@@ -1,3 +1,4 @@
+import { swingRule, type Rule } from '../engine/swingRule.js';
 import type { KeyValueStore } from '../store/fileStore.js';
 import type { Candle } from '../kite/client.js';
 import type { InstrumentBook, Instrument } from '../instruments/book.js';
@@ -10,7 +11,8 @@ import { buildSince, dayStats, isTradeable, marketView, viewEstimates, type DayS
 export const LOOKBACK_DAYS = 1000;
 export const IDEA_WATCH_MIN_CONV = 40;
 export const MCX_NAMES = ['CRUDEOIL', 'CRUDEOILM', 'GOLD', 'GOLDM', 'SILVER', 'SILVERM', 'NATURALGAS', 'NATGASMINI', 'ZINC', 'COPPER', 'USDINR'];
-const INDEX_FUT: Record<string, string> = { 'NIFTY 50': 'NIFTY', 'NIFTY BANK': 'BANKNIFTY' };
+const INDEX_FUT: Record<string, string> = { 'NIFTY 50': 'NIFTY', 'NIFTY BANK': 'BANKNIFTY', SENSEX: 'SENSEX' };
+const INDEX_NAMES = ['NIFTY 50', 'NIFTY BANK', 'SENSEX'];
 
 export interface PositionalDeps {
   book: () => InstrumentBook | undefined;
@@ -22,10 +24,14 @@ export interface PositionalDeps {
   indexNames?: (ix: 'NIFTY 50' | 'NIFTY BANK') => string[];
   /** keeps the last scan across restarts */
   store?: KeyValueStore;
+  /** where this scanner keeps its last scan, when there is more than one */
+  key?: string;
 }
 
 export interface PositionalRow extends Setup {
   name: string;
+  /** the price-only rating with its own record (engine/swingRule) */
+  swing?: Rule | null;
   stats: DayStats | null;
   since: Since | null;
   est?: Estimates | null;
@@ -57,13 +63,13 @@ export class PositionalService {
   private job: Promise<void> | null = null;
   private stop = false;
   constructor(private readonly d: PositionalDeps) {
-    const saved = d.store?.get<PositionalState>(SAVED);
+    const saved = d.store?.get<PositionalState>(d.key ?? SAVED);
     // a scan cut off by a restart keeps what it had read
     if (saved?.rows) this.state = { ...saved, running: false, current: null };
   }
   private keep(): void {
     try {
-      if (this.state) this.d.store?.set(SAVED, this.state);
+      if (this.state) this.d.store?.set(this.d.key ?? SAVED, this.state);
     } catch {
       // a failed write only costs the copy on disk
     }
@@ -105,7 +111,7 @@ export class PositionalService {
     if (!b) return undefined;
     const mcx = MCX_NAMES.includes(name);
     const u = INDEX_FUT[name] ?? name;
-    const list = mcx ? b.futures('MCX', u) : b.futures('NFO', u);
+    const list = mcx ? b.futures('MCX', u) : b.futures(name === 'SENSEX' ? 'BFO' : 'NFO', u);
     return list.find((f) => f.expiry >= day) ?? list[0];
   }
 
@@ -114,7 +120,7 @@ export class PositionalService {
     if (!b) return { ok: false, reason: 'No contracts listed (run Data Load)' };
     const mcx = MCX_NAMES.includes(name);
     const u = INDEX_FUT[name] ?? name;
-    const list = (mcx ? b.futures('MCX', u) : b.futures('NFO', u)).filter((c) => !c.expiry || c.expiry >= day);
+    const list = (mcx ? b.futures('MCX', u) : b.futures(name === 'SENSEX' ? 'BFO' : 'NFO', u)).filter((c) => !c.expiry || c.expiry >= day);
     if (list.length < 2) return { ok: false, reason: list.length ? 'Only 1 contract listed' : 'No contracts listed (run Data Load)' };
     const [near, far] = list as [Instrument, Instrument];
     try {
@@ -129,7 +135,7 @@ export class PositionalService {
 
   names(scope: 'dashboard' | 'all' | 'nifty50' | 'banknifty' | 'mcx' | string[]): string[] {
     if (Array.isArray(scope)) return scope;
-    const idx = ['NIFTY 50', 'NIFTY BANK'];
+    const idx = INDEX_NAMES;
     if (scope === 'nifty50') return ['NIFTY 50', ...(this.d.indexNames?.('NIFTY 50') ?? [])];
     if (scope === 'banknifty') return ['NIFTY BANK', ...(this.d.indexNames?.('NIFTY BANK') ?? [])];
     if (scope === 'mcx') {
@@ -161,7 +167,7 @@ export class PositionalService {
     } catch {
       since = null;
     }
-    const row: PositionalRow = { ...setup, name, stats, since, tradeable: false };
+    const row: PositionalRow = { ...setup, name, stats, since, tradeable: false, swing: swingRule(candles, nifty.closes) };
     if (since && row.entry != null && row.convictionPct != null && row.convictionPct >= IDEA_WATCH_MIN_CONV) {
       try {
         row.est = viewEstimates({ ...row, since }, candles, nifty.closes);
@@ -199,7 +205,7 @@ export class PositionalService {
   }
 
   private summarise(rows: PositionalRow[], niftyStats: DayStats | null): PositionalState['market'] {
-    const skip = new Set(['NIFTY 50', 'NIFTY BANK', ...MCX_NAMES]);
+    const skip = new Set([...INDEX_NAMES, ...MCX_NAMES]);
     return { ...marketView(rows.filter((r) => !skip.has(r.name))), niftyStats };
   }
 

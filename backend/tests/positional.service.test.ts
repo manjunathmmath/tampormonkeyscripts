@@ -55,9 +55,9 @@ describe('PositionalService', () => {
     expect(st.market.niftyStats).not.toBeNull();
   });
 
-  it('names: the dashboard scope is the two indices plus the live top-10, a missing token is skipped', async () => {
+  it('names: the dashboard scope is the three indices plus the live top-10, a missing token is skipped', async () => {
     const svc = new PositionalService({ book: () => book, tokens: () => ({}), history: { candles: async () => [] }, dashboardNames: () => ['A', 'B'] });
-    expect(svc.names('dashboard')).toEqual(['NIFTY 50', 'NIFTY BANK', 'A', 'B']);
+    expect(svc.names('dashboard')).toEqual(['NIFTY 50', 'NIFTY BANK', 'SENSEX', 'A', 'B']);
     svc.start({ day, names: ['NOPE'] });
     for (let i = 0; i < 50 && svc.get()!.running; i++) await new Promise((r) => setTimeout(r, 10));
     expect(svc.get()!.rows).toEqual([]);

@@ -1,6 +1,6 @@
 import type { Candle } from '../kite/client.js';
 import { ATR_LEN, rangeAt, splitDays } from '../engine/entryOdds.js';
-import { KINDS, MIN_CASES, holdRates, pct, reachRate, recordedHoldRates, type LevelKind, type Mark, type Rate } from '../engine/reaction.js';
+import { KINDS, MIN_CASES, holdRates, pct, reachRate, recordedHoldRates, retraceLeg, type LevelKind, type Mark, type Rate } from '../engine/reaction.js';
 import type { SrResultView } from './outlook.js';
 
 const LOOKBACK_DAYS = 85;
@@ -34,8 +34,20 @@ export interface ReactionView {
   base: { res: number | null; sup: number | null };
   up: ReactionZone[];
   down: ReactionZone[];
+  /** pullback levels (38 / 50 / 62 percent) of today's move, each with how often price travelled that far from now on past days */
+  retrace?: { up: boolean; from: number; to: number; levels: { pct: number; price: number; distPct: number; reach: { n: number; pct: number | null } }[] };
   why?: string;
 }
+
+export interface ReachItem {
+  price: number;
+  up: boolean;
+  distPct: number;
+  /** past days compared, and the share that travelled this far from the same time of day */
+  n: number;
+  pct: number | null;
+}
+export interface ReachView { name: string; day: string; asOf: string | null; spot: number; days: number; items: ReachItem[]; why?: string }
 
 const ALL_KINDS: LevelKind[] = [...KINDS, 'OI wall', 'Max pain'];
 const kindOf = (src: string): LevelKind | null => ALL_KINDS.find((k) => src.startsWith(k)) ?? null;
@@ -81,6 +93,35 @@ export class ReactionService {
     };
     const above = sr.zones.filter((z) => z.price > sr.spot).sort((a, b) => a.price - b.price).slice(0, 3);
     const below = sr.zones.filter((z) => z.price < sr.spot).sort((a, b) => b.price - a.price).slice(0, 3);
-    return { name: req.name, day: req.day, asOf: req.asOf ?? null, spot: sr.spot, days: past.length, base: { res: pct(poolRes), sup: pct(poolSup) }, up: above.map((z) => make(z, true)), down: below.map((z) => make(z, false)) };
+    const leg = today ? retraceLeg(today, sr.spot, atr) : null;
+    const retrace = leg ? { up: leg.up, from: leg.from, to: leg.to, levels: leg.levels.map((l) => {
+      const r = reachRate(past, i, Math.abs(l.price - sr.spot) / atr, l.price > sr.spot);
+      return { pct: l.pct, price: l.price, distPct: Math.round(((l.price - sr.spot) / sr.spot) * 10000) / 100, reach: { n: r.n, pct: r.n >= MIN_CASES ? Math.round((r.hit / r.n) * 100) : null } };
+    }) } : undefined;
+    return { name: req.name, day: req.day, asOf: req.asOf ?? null, spot: sr.spot, days: past.length, base: { res: pct(poolRes), sup: pct(poolSup) }, up: above.map((z) => make(z, true)), down: below.map((z) => make(z, false)), retrace };
+  }
+
+  /** For any prices: how often, on past days at this time of day, price travelled that far (in ranges) up or down before the close. Past frequencies, not a forecast. */
+  async reachAt(req: Req, prices: number[]): Promise<ReachView> {
+    const empty = (why: string, spot = 0): ReachView => ({ name: req.name, day: req.day, asOf: req.asOf ?? null, spot, days: 0, items: [], why });
+    const sr = await this.d.levels(req);
+    if (!sr) return empty('Waiting for price and levels.');
+    const token = this.d.tokens()[req.name];
+    if (!token) return empty('No price history for this name.', sr.spot);
+    const from = new Date(Date.parse(`${req.day}T00:00:00Z`) - LOOKBACK_DAYS * 86400000).toISOString().slice(0, 10);
+    const all = splitDays(await this.d.history.candles({ token, interval: '5minute', from, to: req.day, asOf: req.asOf }));
+    const past = all.filter((x) => String(x[0]![0]).slice(0, 10) < req.day);
+    const today = all.find((x) => String(x[0]![0]).slice(0, 10) === req.day);
+    if (past.length < 10) return empty('Not enough past candles yet.', sr.spot);
+    const i = Math.max(0, (today?.length ?? 1) - 1);
+    const base = today && today.length >= ATR_LEN ? today : past[past.length - 1]!;
+    const atr = rangeAt(base, Math.min(i, base.length - 1));
+    if (!(atr > 0)) return empty('Not enough candles to measure a range.', sr.spot);
+    const items = [...new Set(prices.filter((p) => Number.isFinite(p) && p > 0))].slice(0, 40).map((price): ReachItem => {
+      const up = price > sr.spot;
+      const r = reachRate(past, i, Math.abs(price - sr.spot) / atr, up);
+      return { price, up, distPct: Math.round(((price - sr.spot) / sr.spot) * 10000) / 100, n: r.n, pct: r.n >= MIN_CASES ? Math.round((r.hit / r.n) * 100) : null };
+    });
+    return { name: req.name, day: req.day, asOf: req.asOf ?? null, spot: sr.spot, days: past.length, items };
   }
 }

@@ -129,6 +129,93 @@ export function indexOdds(name: string, candles: Candle[]): IndexOdds | null {
   return { name, asOf: s.d[last]!, close: s.c[last]!, side: now.side, vs200Pct: Math.round(now.vs * 10) / 10, move20: Math.round(now.z * 10) / 10, atr: Math.round(s.atr[last]! * 100) / 100, similar, horizons };
 }
 
+/** fewer similar days than this and the similarity is loosened */
+export const NEXT_MIN = 40;
+
+export interface NextDay {
+  name: string;
+  asOf: string;
+  /** what made a past day "similar", in words */
+  like: string;
+  n: number;
+  /** share of similar days after which the next day closed higher / lower, in % */
+  up: number;
+  down: number;
+  low: number;
+  high: number;
+  /** the same share of up days across all days loaded */
+  usualUp: number;
+  usualN: number;
+  /** the usual size of the next day's close-to-close move after similar days, in % */
+  move: number;
+  lean: 'up' | 'down' | 'none';
+}
+
+interface DayState { above200: boolean; above20: boolean; kind: -2 | -1 | 0 | 1 | 2; place: 0 | 1 | 2 }
+
+function dayState(s: Series, sma20: (number | null)[], t: number): DayState | null {
+  const a = s.atr[t];
+  const m = s.sma[t];
+  const m20 = sma20[t];
+  if (t < 200 || a == null || m == null || m20 == null || !(a > 0)) return null;
+  const chg = (s.c[t]! - s.c[t - 1]!) / a;
+  const range = s.h[t]! - s.l[t]!;
+  const at = range > 0 ? (s.c[t]! - s.l[t]!) / range : 0.5;
+  return {
+    above200: s.c[t]! >= m,
+    above20: s.c[t]! >= m20,
+    kind: chg <= -0.75 ? -2 : chg < -0.25 ? -1 : chg <= 0.25 ? 0 : chg < 0.75 ? 1 : 2,
+    place: at < 1 / 3 ? 0 : at > 2 / 3 ? 2 : 1,
+  };
+}
+
+const KIND = { '-2': 'fell hard', '-1': 'fell', '0': 'barely moved', '1': 'rose', '2': 'rose hard' } as const;
+const PLACE = ['near its low', 'mid-range', 'near its high'] as const;
+
+/** How often the next day closed higher after days that looked like the last one. Price only: a past frequency, never a forecast. */
+export function nextDay(name: string, candles: Candle[]): NextDay | null {
+  if (candles.length < MIN_BARS) return null;
+  const s = prepare(candles);
+  const sma20 = s.c.map((_, i) => (i >= 19 ? s.c.slice(i - 19, i + 1).reduce((a, b) => a + b, 0) / 20 : null));
+  const last = candles.length - 1;
+  const now = dayState(s, sma20, last);
+  if (!now) return null;
+  const past: { st: DayState; move: number }[] = [];
+  for (let t = 200; t < last; t++) {
+    const st = dayState(s, sma20, t);
+    if (st) past.push({ st, move: (s.c[t + 1]! / s.c[t]! - 1) * 100 });
+  }
+  if (!past.length) return null;
+  const kind = `it ${KIND[`${now.kind}`]}`;
+  const trend = `${now.above200 ? 'above' : 'below'} its 200-day average`;
+  const short = `${now.above20 ? 'above' : 'below'} its 20-day average`;
+  // strictest first; loosened until there are enough cases to count
+  const tries: [string, (x: DayState) => boolean][] = [
+    [`${kind}, closed ${PLACE[now.place]}, ${short} and ${trend}`, (x) => x.kind === now.kind && x.place === now.place && x.above20 === now.above20 && x.above200 === now.above200],
+    [`${kind}, ${short} and ${trend}`, (x) => x.kind === now.kind && x.above20 === now.above20 && x.above200 === now.above200],
+    [`${kind}, ${trend}`, (x) => x.kind === now.kind && x.above200 === now.above200],
+    [kind, (x) => x.kind === now.kind],
+  ];
+  let like = tries[tries.length - 1]!;
+  let rows = past.filter((p) => like[1](p.st));
+  for (const t of tries) {
+    const r = past.filter((p) => t[1](p.st));
+    if (r.length >= NEXT_MIN) { like = t; rows = r; break; }
+  }
+  if (!rows.length) return null;
+  const share = (k: number, n: number): number => Math.round((k / n) * 100);
+  const ups = rows.filter((r) => r.move > 0).length;
+  const usual = past.filter((r) => r.move > 0).length;
+  const [low, high] = wilson(ups, rows.length);
+  const moves = rows.map((r) => Math.abs(r.move)).sort((a, b) => a - b);
+  const usualPct = (usual / past.length) * 100;
+  const lean = rows.length < NEXT_MIN ? 'none' : low > usualPct ? 'up' : high < usualPct ? 'down' : 'none';
+  return {
+    name, asOf: s.d[last]!, like: like[0], n: rows.length, up: share(ups, rows.length), down: share(rows.filter((r) => r.move < 0).length, rows.length),
+    low: Math.round(low), high: Math.round(high), usualUp: share(usual, past.length), usualN: past.length, move: Math.round(moves[Math.floor(moves.length / 2)]! * 100) / 100, lean,
+  };
+}
+
 export interface BreadthEntry { day: string; index: string; bull: number; bear: number; scanned: number; earlyUp: number; earlyDown: number; lateUp: number; lateDown: number }
 export type LoggedEntry = BreadthEntry & { close: number | null; after5: number | null; after10: number | null };
 
@@ -154,6 +241,10 @@ export class IndexOddsService {
   async odds(name: string, day: string): Promise<IndexOdds | { name: string; why: string }> {
     const o = indexOdds(name, await this.daily(name, day));
     return o ?? { name, why: 'Not enough daily history to count from.' };
+  }
+
+  async next(name: string, day: string): Promise<NextDay | { name: string; why: string }> {
+    return nextDay(name, await this.daily(name, day)) ?? { name, why: 'Not enough daily history to count from.' };
   }
 
   /** keeps one reading per index and day (the latest), at most about a year of them */

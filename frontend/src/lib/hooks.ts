@@ -103,3 +103,31 @@ export function useOnline(): boolean {
   }, []);
   return on;
 }
+
+export type Density = 'compact' | 'comfortable';
+const DKEY = 'groot.density';
+/** how tight the screens are drawn: compact for the Chart View all day, comfortable for reading; remembered on this device */
+export function useDensity(): [Density, () => void] {
+  const [d, setD] = useState<Density>(() => {
+    try {
+      return localStorage.getItem(DKEY) === 'comfortable' ? 'comfortable' : 'compact';
+    } catch {
+      return 'compact';
+    }
+  });
+  useLayoutEffect(() => {
+    document.documentElement.dataset.density = d;
+  }, [d]);
+  const flip = useCallback(() => {
+    setD((x) => {
+      const n: Density = x === 'compact' ? 'comfortable' : 'compact';
+      try {
+        localStorage.setItem(DKEY, n);
+      } catch {
+        /* storage blocked */
+      }
+      return n;
+    });
+  }, []);
+  return [d, flip];
+}

@@ -1,0 +1,82 @@
+4 days: 2026-12-15, 2026-12-16, 2026-12-17, 2026-12-18
+
+What the index did (first slot -> last slot):
+  NIFTY 50    12-15 -0.28%  12-16 -0.65%  12-17 +0.55%  12-18 +0.85%
+  NIFTY BANK  12-15 -0.87%  12-16 -0.97%  12-17 +0.84%  12-18 +0.99%
+  SENSEX      12-15 -0.36%  12-16 -0.74%  12-17 +0.61%  12-18 +0.79%
+
+=== 30 MINUTES LATER (all three indices) ===
+said = share of slots with a direction. right = price went that way. avg = % gained per read going that way.
+skill = avg minus what the same up/down mix would have got on that day's average move (0 = no better than the day itself).
+signal                          said  right    avg%  skill%  days skill>0   by day (skill%)
+group: zone                      39%    37%  -0.053  -0.004        2 of 3   -0.029     -    +0.010  +0.000
+score: nine_fifteen              39%    37%  -0.053  -0.004        2 of 3   -0.029     -    +0.010  +0.000
+group: futures                   70%    47%  -0.004  -0.028        1 of 4   -0.025  +0.001  -0.057  -0.039
+score: futures_trend             70%    47%  -0.004  -0.028        1 of 4   -0.025  +0.001  -0.057  -0.039
+score: iv_skew                    8%    37%  -0.051  -0.031        0 of 3   -0.023  -0.028  -0.056     -  
+Live context view                97%    50%  -0.000  -0.031        0 of 4   -0.047  -0.004  -0.037  -0.042
+group: orderflow                 24%    48%  -0.010  -0.035        1 of 4   -0.026  -0.081  -0.022  +0.002
+Trade plan side                  81%    47%  -0.022  -0.036        0 of 4   -0.072  -0.000  -0.046  -0.046
+score: total                     98%    50%  -0.013  -0.039        0 of 4   -0.061  -0.000  -0.048  -0.049
+score: oi_obv                   100%    51%  -0.013  -0.039        0 of 4   -0.065  -0.000  -0.044  -0.048
+group: options                   99%    50%  -0.014  -0.040        0 of 4   -0.064  -0.000  -0.048  -0.048
+Level probability lean           95%    50%  -0.015  -0.042        0 of 4   -0.070  -0.000  -0.051  -0.052
+Final verdict direction          70%    47%  -0.022  -0.043        0 of 4   -0.074  -0.003  -0.054  -0.086
+Consensus call                   70%    47%  -0.023  -0.045        0 of 4   -0.076  -0.003  -0.053  -0.088
+group: trend                     74%    48%  -0.018  -0.049        0 of 4   -0.055  -0.017  -0.063  -0.076
+score: current_trend             74%    48%  -0.018  -0.049        0 of 4   -0.055  -0.017  -0.063  -0.076
+
+=== 60 MINUTES LATER (all three indices) ===
+said = share of slots with a direction. right = price went that way. avg = % gained per read going that way.
+skill = avg minus what the same up/down mix would have got on that day's average move (0 = no better than the day itself).
+signal                          said  right    avg%  skill%  days skill>0   by day (skill%)
+group: zone                      39%    27%  -0.113  -0.011        2 of 3   -0.061     -    +0.012  +0.000
+score: nine_fifteen              39%    27%  -0.113  -0.011        2 of 3   -0.061     -    +0.012  +0.000
+group: orderflow                 24%    43%  -0.036  -0.055        0 of 4   -0.040  -0.145  -0.020  -0.026
+group: futures                   71%    50%  -0.015  -0.059        0 of 4   -0.055  -0.009  -0.103  -0.079
+score: futures_trend             71%    50%  -0.015  -0.059        0 of 4   -0.055  -0.009  -0.103  -0.079
+Live context view                97%    53%  +0.000  -0.059        0 of 4   -0.087  -0.017  -0.066  -0.072
+Trade plan side                  82%    42%  -0.054  -0.063        0 of 4   -0.116  -0.000  -0.081  -0.088
+score: total                     98%    49%  -0.036  -0.073        1 of 4   -0.093  +0.000  -0.096  -0.112
+score: oi_obv                   100%    49%  -0.036  -0.074        1 of 4   -0.095  +0.000  -0.092  -0.116
+group: options                   99%    49%  -0.039  -0.076        1 of 4   -0.096  +0.000  -0.100  -0.115
+Level probability lean           95%    49%  -0.039  -0.078        1 of 4   -0.101  +0.000  -0.103  -0.121
+Final verdict direction          71%    43%  -0.056  -0.080        0 of 4   -0.125  -0.004  -0.102  -0.176
+score: iv_skew                    7%    28%  -0.092  -0.080        0 of 3   -0.091  -0.061  -0.092     -  
+Consensus call                   71%    43%  -0.057  -0.082        0 of 4   -0.128  -0.004  -0.100  -0.180
+group: trend                     71%    45%  -0.039  -0.084        0 of 4   -0.084  -0.021  -0.110  -0.168
+score: current_trend             71%    45%  -0.039  -0.084        0 of 4   -0.084  -0.021  -0.110  -0.168
+
+=== AT THE DAY'S END (all three indices) ===
+said = share of slots with a direction. right = price went that way. avg = % gained per read going that way.
+skill = avg minus what the same up/down mix would have got on that day's average move (0 = no better than the day itself).
+signal                          said  right    avg%  skill%  days skill>0   by day (skill%)
+group: zone                      40%    13%  -0.267  -0.002        1 of 3   -0.030     -    +0.018  -0.000
+score: nine_fifteen              40%    13%  -0.267  -0.002        1 of 3   -0.030     -    +0.018  -0.000
+score: iv_skew                    8%    31%  -0.096  -0.055        1 of 3   -0.133  +0.033  -0.054     -  
+group: orderflow                 24%    38%  -0.070  -0.057        2 of 4   -0.038  -0.262  +0.103  +0.048
+Trade plan side                  81%    52%  -0.055  -0.086        0 of 4   -0.080  -0.002  -0.127  -0.178
+score: oi_obv                   100%    61%  -0.010  -0.106        1 of 4   -0.073  +0.000  -0.147  -0.213
+group: options                   99%    60%  -0.015  -0.107        1 of 4   -0.071  +0.000  -0.154  -0.212
+score: total                     98%    61%  -0.014  -0.107        1 of 4   -0.072  +0.000  -0.157  -0.216
+group: futures                   71%    63%  +0.026  -0.108        0 of 4   -0.121  -0.007  -0.164  -0.162
+score: futures_trend             71%    63%  +0.026  -0.108        0 of 4   -0.121  -0.007  -0.164  -0.162
+Final verdict direction          71%    57%  -0.042  -0.111        0 of 4   -0.094  -0.006  -0.166  -0.307
+Consensus call                   70%    55%  -0.047  -0.112        0 of 4   -0.099  -0.006  -0.163  -0.311
+Level probability lean           95%    61%  -0.013  -0.112        1 of 4   -0.076  +0.000  -0.168  -0.223
+Live context view                97%    68%  +0.046  -0.117        0 of 4   -0.111  -0.052  -0.127  -0.184
+group: trend                     73%    61%  -0.025  -0.134        0 of 4   -0.069  -0.059  -0.192  -0.309
+score: current_trend             73%    61%  -0.025  -0.134        0 of 4   -0.069  -0.059  -0.192  -0.309
+
+=== THE MORNING READ against the rest of the day (one case per index per day) ===
+Each cell: right / cases that had a direction. Move measured from that time to the last slot.
+signal                        09:30    10:00    11:00    13:00
+Consensus call                 4/11     3/11      4/8      4/8
+Final verdict direction        4/11     3/11      4/8      4/8
+Trade plan side                4/12     3/11      4/8      4/9
+group: futures                 4/11     6/12      6/8     8/11
+group: options                 5/12     3/12     6/12     7/12
+group: trend                    0/7      3/9      5/8      4/8
+score: nine_fifteen             0/5      0/5      1/5      1/5
+Live context view              3/10     4/12      5/8    10/12
+score: total                   5/12     3/12     6/12     7/11

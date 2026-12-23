@@ -9,8 +9,11 @@ export interface ScorecardDeps {
   now: () => { day: string; time: string };
   /** the plan rules in force: the date the "Wider minimum stop" setting last changed, and whether it is on */
   rules?: () => { wideStop: boolean; since: string };
+  /** the plan warnings raised so far, to see whether acting on them would have helped */
+  warnings?: () => { day: string; t: string; name: string; status: string; entry: number; r: number; mine: boolean }[];
 }
-export interface ScorecardView { rules?: { wideStop: boolean; since: string }; days: number; from: string | null; all: Tally; groups: { label: string; tally: Tally }[]; trades: Trade[]; missed: string[] }
+export interface Warned { day: string; t: string; name: string; status: string; atWarning: number; planEnded: number | null }
+export interface ScorecardView { warned?: Warned[]; rules?: { wideStop: boolean; since: string }; days: number; from: string | null; all: Tally; groups: { label: string; tally: Tally }[]; trades: Trade[]; missed: string[] }
 
 const NAMES = ['NIFTY 50', 'NIFTY BANK', 'SENSEX'];
 
@@ -48,6 +51,11 @@ export class ScorecardService {
     const group = (label: string, f: (t: Trade) => boolean): { label: string; tally: Tally } => ({ label, tally: tally(main.filter(f)) });
     return {
       rules: this.d.rules?.(),
+      // what you would have had by leaving at the warning, beside what the plan did if left alone
+      warned: (this.d.warnings?.() ?? []).filter((w) => !w.mine && (w.status === 'GOING AGAINST YOU' || w.status === 'TREND CHANGED' || w.status === 'PROTECT PROFIT')).map((w) => {
+        const t = trades.find((x) => x.day === w.day && x.name === w.name && Math.abs(x.entry - w.entry) <= w.entry * 0.0006);
+        return { day: w.day, t: w.t, name: w.name, status: w.status, atWarning: w.r, planEnded: t && t.r != null ? t.r : null };
+      }),
       days: days.length,
       from: days[0] ?? null,
       all: tally(main),

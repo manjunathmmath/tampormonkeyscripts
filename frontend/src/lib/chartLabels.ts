@@ -4,7 +4,7 @@ export interface Label { y: number; title: string; color: string }
 
 const PLAN = /^(ENTRY|EXIT|TARGET) /;
 const REACH = /^[▲▼] /;
-const rank = (t: string): number => (PLAN.test(t) ? 0 : REACH.test(t) ? 1 : 2);
+const rank = (t: string): number => (PLAN.test(t) ? 0 : REACH.test(t) || /^PULLBACK /.test(t) ? 1 : 2);
 const CLOSE_PX = 18;
 
 export function thinLabels<T extends Label>(items: T[], lastY: number | null, narrow: boolean, short: boolean): (T & { all: string[] })[] {
@@ -19,10 +19,14 @@ export function thinLabels<T extends Label>(items: T[], lastY: number | null, na
   const must = groups.filter((g) => PLAN.test(g.lead.title));
   let rest = groups.filter((g) => !PLAN.test(g.lead.title));
   if (lastY != null) rest = rest.sort((a, b) => Math.abs(a.lead.y - lastY) - Math.abs(b.lead.y - lastY)).slice(0, Math.max(3, cap - must.length));
+  // focus on the price: the plan lines and the few levels nearest the price keep their full text (reach, turn), the rest shrink to the level and its name, so the label column stays narrow and clear of the candles
+  const focus = new Set(rest.slice(0, 3).map((g) => g.lead));
   return [...must, ...rest]
     .map(({ lead, all }) => {
-      // a narrow chart drops the "reach" figure from named lines; the plain ▲▼ lines are nothing without it
-      const title = narrow && !REACH.test(lead.title) ? lead.title.replace(/ · \d+% reach(, (\d+% turn|turn \d+\/8 recorded))?/, '') : lead.title;
+      // the plain ▲▼ lines are nothing without their reach figure, so those keep it
+      const full = PLAN.test(lead.title) || (focus.has(lead) && !narrow);
+      const base = narrow && PLAN.test(lead.title) ? lead.title.replace(/ · odds n\/a.*$/, '') : lead.title;
+      const title = full && !narrow ? lead.title : full ? base : REACH.test(lead.title) ? lead.title.replace(/, (\d+% turn|turn \d+\/8 recorded)/, '') : lead.title.replace(/ · \d+% reach(, (\d+% turn|turn \d+\/8 recorded))?/, '');
       return { ...lead, title: all.length > 1 ? `${title} +${all.length - 1}` : title, all };
     })
     .sort((a, b) => a.y - b.y);

@@ -102,3 +102,30 @@ export function holdRates(days: Candle[][]): Record<PrevKind, HoldRates> {
 }
 
 export const pct = (r: Rate): number | null => (r.n >= MIN_CASES ? Math.round((r.hit / r.n) * 100) : null);
+
+export interface Retrace { pct: 38 | 50 | 62; price: number }
+export interface RetraceLeg { up: boolean; from: number; to: number; levels: Retrace[] }
+
+/**
+ * The pullback levels of today's move: 38.2, 50 and 61.8 percent of the leg between the day's low and high, measured back from the latest extreme.
+ * The leg is the low-to-high move when the high came last, the high-to-low move when the low came last. It must be at least `minRanges` average candle ranges
+ * long, and only levels still ahead of the price (not yet passed) are returned.
+ */
+export function retraceLeg(today: Candle[], spot: number, atr: number, minRanges = 3): RetraceLeg | null {
+  if (today.length < 6 || !(atr > 0)) return null;
+  let hi = 0;
+  let lo = 0;
+  today.forEach((c, k) => {
+    if (c[2] >= today[hi]![2]) hi = k;
+    if (c[3] <= today[lo]![3]) lo = k;
+  });
+  const top = today[hi]![2];
+  const bottom = today[lo]![3];
+  const size = top - bottom;
+  if (!(size >= minRanges * atr)) return null;
+  const up = lo < hi;
+  const levels = ([[38, 0.382], [50, 0.5], [62, 0.618]] as const)
+    .map(([p, f]) => ({ pct: p as 38 | 50 | 62, price: up ? top - f * size : bottom + f * size }))
+    .filter((l) => (up ? l.price < spot : l.price > spot));
+  return levels.length ? { up, from: up ? bottom : top, to: up ? top : bottom, levels } : null;
+}

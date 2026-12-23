@@ -1,3 +1,4 @@
+import { leanWord } from '../lib/leanWord';
 import { SideStrength } from '../components/SideStrength';
 import { useState } from 'react';
 import { api, history, universe, type ConsensusResult } from '../api';
@@ -40,7 +41,11 @@ export function useLines(names: string[]): Record<string, Line> {
         const today = c.filter((k) => String(k[0]).slice(0, 10) === d && (!snap || String(k[0]).slice(11, 16) <= snap));
         // while the market trades the newest candle is still forming, so the one before it is the last finished
         const k = today[today.length - (!snap && marketState(Date.now(), ALL_MCX.includes(name)).open ? 2 : 1)];
-        const line = { candle: k ? { open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]) } : null, closes, prev: y ? Number(y[4]) : null, prevHigh: y ? Number(y[2]) : null, prevLow: y ? Number(y[3]) : null, ltp: closes[closes.length - 1] ?? null };
+        // after the close the price is the exchange's closing price (the day candle), as the top bar and Kite show it, not the last 5-minute trade
+        const ist = new Date(Date.now() + 19800000);
+        const over = !marketState(Date.now(), ALL_MCX.includes(name)).open || d < ist.toISOString().slice(0, 10) || (!ALL_MCX.includes(name) && ist.getUTCHours() * 60 + ist.getUTCMinutes() > 930);
+        const official = !snap && over ? daily.find((k) => String(k[0]).slice(0, 10) === d) : undefined;
+        const line = { candle: k ? { open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]) } : null, closes, prev: y ? Number(y[4]) : null, prevHigh: y ? Number(y[2]) : null, prevLow: y ? Number(y[3]) : null, ltp: official ? Number(official[4]) : closes[closes.length - 1] ?? null };
         setLines((x) => ({ ...x, [name]: line }));
       } catch {
         /* that card keeps what it had; the others are unaffected */
@@ -78,7 +83,7 @@ export function Instrument({ name, line, extra }: { name: string; line?: Line; e
       </header>
       {!c ? <Loading what="the call" err={err} /> : (
         <>
-          <div className="nb-call"><span className={`call big ${t}`}>{call}</span><small>{c.agree} of {c.voting} signal groups agree</small></div>
+          <div className="nb-call"><span className={`call big ${t}`}>{leanWord(call)}</span><small>{c.agree} of {c.voting} signal groups agree</small></div>
           <SideStrength cons={c} />
           {why && (why.up || why.dn) && (
             <p className="nb-why">{why.up && <><b className="up">Up:</b> {why.up}. </>}{why.dn && <><b className="dn">Down:</b> {why.dn}.</>}</p>
@@ -114,7 +119,7 @@ export function Row({ name, line }: { name: string; line?: Line }) {
     <a className="nb-row" href={`#/chart/${encodeURIComponent(name)}`}>
       <b>{label(name)}</b>
       <span className="num">{line?.ltp != null ? nf(line.ltp) : '—'} {chg != null && <i className={tone(chg)}>{signed(chg)}%</i>}</span>
-      <span className={`call ${/LONG/.test(call) ? 'up' : /SHORT/.test(call) ? 'dn' : 'flat'}`}>{call}</span>
+      <span className={`call ${/LONG/.test(call) ? 'up' : /SHORT/.test(call) ? 'dn' : 'flat'}`}>{leanWord(call)}</span>
     </a>
   );
 }
@@ -208,7 +213,7 @@ export function MarketLine({ b }: { b: Board }) {
   const { head, lines, up, down, nseOpen, mcxFirst } = b;
   return (
     <section className={`nb-head ${head.tone}`} aria-label="What is happening">
-      <b>{mcxFirst ? 'NSE closed · ' : !nseOpen ? 'Markets closed · last session: ' : 'Market: '}{head.title}</b>
+      <b>{mcxFirst ? 'NSE closed · ' : !nseOpen ? 'Markets closed · last session: ' : 'Price today: '}{head.title}</b>
       <span className="num">{INDICES.map((n) => { const c = change(lines[n]); return c == null ? null : <span key={n}>{label(n)} <i className={tone(c)}>{signed(c)}%</i></span>; })}</span>
       <span className="num">{head.note}</span>
       {up + down > 0 && <i className="nb-breadth" role="img" aria-label={`${up} stocks up, ${down} down`}><i style={{ width: `${(up / (up + down)) * 100}%` }} /></i>}

@@ -39,7 +39,7 @@ describe('buildFocus', () => {
     expect(r.v.call).toBe('LONG');
     expect(r.v.conf).toBe('HIGH');
     expect(r.rows.map((x) => x.tone)).toEqual(['good', 'good', 'good', 'good', 'good']);
-    expect(r.rows[3]!.line).toContain('lots fit');
+    expect(r.rows[3]!.line).toContain('one lot loses');
   });
   it('a stale morning view turns a LONG into WAIT and caps confidence', () => {
     const r = buildFocus(base({ lx: { status: 'STALE', against: 3 } }));
@@ -58,9 +58,10 @@ describe('buildFocus', () => {
     expect(buildFocus(base({ exit: { mode: 'nifty', trend: 1, fut: 1, n50Fut: 1, bnFut: 1, squeezeActive: true } })).rows[4]!.tone).toBe('bad');
     expect(buildFocus(base({ exit: { mode: 'single', trend: 1, fut: -1, n50Fut: 0, bnFut: 0, squeezeActive: false } })).rows[4]!.tone).toBe('bad');
   });
-  it('risk warns when no lot fits and when capital is missing', () => {
-    expect(buildFocus(base({ risk: { capital: 1000, riskPct: 1, lot: { lot: 75, src: 'futures' }, pair: { entry: 24000, stop: 23900 } } })).rows[3]!.line).toContain('not even 1 lot');
-    expect(buildFocus(base({ risk: { capital: 0, riskPct: 1, lot: { lot: 75, src: 'futures' }, pair: { entry: 24000, stop: 23900 } } })).rows[3]!.tone).toBe('warn');
+  it('risk states what a lot loses at the stop, with no pass or fail on size', () => {
+    const row = buildFocus(base({ risk: { capital: 1000, riskPct: 1, lot: { lot: 75, src: 'futures' }, pair: { entry: 24000, stop: 23900 } } })).rows[3]!;
+    expect(row.line).toContain('one lot loses about');
+    expect(row.tone).toBe('good');
   });
   it('not live: tradeable gate is none', () => {
     expect(buildFocus(base({ live: false, notLive: 'snapshot' })).rows[0]!.tone).toBe('none');

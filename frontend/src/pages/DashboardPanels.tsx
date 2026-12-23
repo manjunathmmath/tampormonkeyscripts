@@ -91,20 +91,6 @@ export function FinalVerdictCard({ name }: { name: string }) {
 interface Zone { price: number; loP: number; hiP: number; strength: number; n: number; dist: number; items: { src: string }[] }
 export interface Plan { long: boolean; ent?: { price: number; items?: { src: string }[] }; entryPx: number; risk?: number; stop: number; t1: { price: number; items?: { src: string }[] } | null; t2: { price: number } | null; rr: number | null; atLevel: boolean; widened?: boolean; capped?: boolean; tooFar?: boolean; heldNote?: string; held?: { since: number } }
 export interface Outlook { ok: boolean; why?: string; vix?: { lo: number; hi: number }; spot?: number; strat?: { outcome: string; level: string }; dir: number; rank: number; rankNote: string; plan: Plan | null; range: { sup: Zone | null; res: Zone | null } | null; forced: boolean }
-function OutlookAlertToggle() {
-  const [on, setOn] = useState<boolean | null>(null);
-  useEffect(() => {
-    api<{ groups: { fields: { key: string; value: unknown }[] }[] }>('/settings').then((r) => setOn(r.groups.flatMap((g) => g.fields).find((f) => f.key === 'outlook_alert')?.value === true)).catch(() => setOn(false));
-  }, []);
-  if (on === null) return null;
-  return (
-    <label className="small-note alert-toggle">
-      <input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); void api('/settings', { method: 'PATCH', body: { values: { outlook_alert: e.target.checked } } }).catch(() => setOn(!e.target.checked)); }} />
-      {' '}Alert me when price reaches the entry zone (banner; Telegram too when it is on in Settings)
-    </label>
-  );
-}
-
 /** The plan drawn as the chart draws it: a green block from the entry to target 1 (a fainter one on to target 2), a red block from the entry to the stop, and the price. */
 export function PlanBox({ plan, spot }: { plan: Plan; spot: number | null | undefined }) {
   const planVals = [plan.stop, plan.entryPx, plan.t1?.price, plan.t2?.price].filter((v): v is number => v != null);
@@ -210,7 +196,6 @@ export function OutlookCard({ name }: { name: string }) {
             <li><b>Expect:</b> {o.plan.long ? `${name.replace(/^NIFTY BANK$/, 'BANK NIFTY')} ${o.spot ? R0(o.spot) + ' ' : ''}to hold above ${R0(o.plan.stop)}${o.plan.t1 ? ` and drift up toward ${R0(o.plan.t1.price)}` : ''}; the view is wrong if it closes below ${R0(o.plan.stop)}.` : `${name.replace(/^NIFTY BANK$/, 'BANK NIFTY')} ${o.spot ? R0(o.spot) + ' ' : ''}to stay below ${R0(o.plan.stop)}${o.plan.t1 ? ` and drift down toward ${R0(o.plan.t1.price)}` : ''}; the view is wrong if it closes above ${R0(o.plan.stop)}.`}</li>
             {cons && cons.families.length > 0 && <li className="small-note">Signal groups: {cons.families.map((f) => <span key={f.name} className={f.dir > 0 ? 'up' : f.dir < 0 ? 'dn' : 'muted'}>{f.dir > 0 ? '▲' : f.dir < 0 ? '▼' : '–'} {({ zone: '9:15 zone', trend: 'Price vs levels', futures: 'Futures', options: 'Option flow', orderflow: 'Order flow', curve: 'Curve' } as Record<string, string>)[f.name] ?? f.name} </span>)}</li>}
             {o.vix && o.plan.t1 && <li className="warn-note">Expected day range by VIX: {nfi(o.vix.lo)} – {nfi(o.vix.hi)}; target 1 is {o.plan.t1.price >= o.vix.lo && o.plan.t1.price <= o.vix.hi ? 'inside it' : 'outside it'}.</li>}
-            <li><OutlookAlertToggle /></li>
             {o.strat && <li className="warn-note">9:15 plan for context: {o.strat.outcome} ({o.strat.level}). Not used as a driver here.</li>}
           </ul>
           </div>

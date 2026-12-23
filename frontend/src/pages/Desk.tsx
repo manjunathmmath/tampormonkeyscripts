@@ -1,10 +1,10 @@
+import { leanWord } from '../lib/leanWord';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, universe } from '../api';
 import { EntryTab, FutTab, OiTab } from '../components/DetailTabs';
 import { ChainTab } from '../components/ChainTab';
 import { PositionsTab } from '../components/PositionsTab';
 import { IndexSync } from '../components/IndexSync';
-import { SizeCard } from '../components/Insights';
 import { InstrumentPicker } from '../components/InstrumentPicker';
 import { TodaySummary } from '../components/TodaySummary';
 import { shortAnswer, useAnswer } from '../lib/entryStore';
@@ -189,14 +189,14 @@ export function Desk({ name: asked, go, dark }: { name: string | null; go: (p: s
       <aside className="dk-box dk-side" aria-label={`Decision for ${sel}`}>
         <div className="dk-head">
           <b>{label(sel)}</b>
-          {calls[sel] && <span className={`dk-call ${toneOf(calls[sel]!)}`} title={why(calls[sel]!)}>{calls[sel]!.outcome}</span>}
+          {calls[sel] && <span className={`dk-call ${toneOf(calls[sel]!)}`} title={why(calls[sel]!)}>{leanWord(calls[sel]!.outcome)}</span>}
           {answer && <span className={`dk-call ${answer.tone}`}>{shortAnswer(answer)}</span>}
           <a className="link-btn" href={`#/timeline/${encodeURIComponent(sel)}`}>Timeline →</a>
         </div>
         {tabs(SIDE, side, setSide, 'groot.desk.side')}
         <div className="dk-scroll dk-pad">
           {side === 'Entry' && <><EntryTab name={sel} brief /><TodaySummary key={sel} name={sel} withAnswer={false} /></>}
-          {side === 'Plan' && <>{isIndex(sel) && <IndexSync compact />}<OutlookCard key={sel} name={sel} /><SizeCard key={`s-${sel}`} name={sel} /></>}
+          {side === 'Plan' && <>{isIndex(sel) && <IndexSync compact />}<OutlookCard key={sel} name={sel} /></>}
           {side === 'Gates' && <FocusBody key={sel} name={sel} />}
           {side === 'Positional' && <PositionalTab key={sel} name={sel} />}
         </div>

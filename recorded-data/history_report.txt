@@ -1,0 +1,38 @@
+
+=== NIFTY 50: 296 days to search (2024-11-22 to 2026-02-01), 198 unseen days (2026-02-02 to 2026-11-20) ===
+Average day, closed above the 9:20 price: 48% in search, 53% in unseen.
+535 rules tried, 25 looked promising in search, 14 of them still leaned the same way (5+ points) on unseen days.
+Held up: 56% of the promising rules. With random outcomes: 21% on average (1 of 40 random runs did as well or better).
+Strongest rules from search, and how they did unseen (up% = closed above the 9:20 price):
+  first candle=down + gap=flat + 5-day trend=up                  expect DOWN search  34% of  62   unseen  41% of  22  avg -0.03%
+  9:15 zone=inside + gap=flat + 5-day trend=up                   expect DOWN search  37% of  84   unseen  40% of  30  avg -0.07%
+  VIX=high                                                       expect UP   search  60% of  67   unseen  61% of  90  avg +0.21%
+  first candle=down + gap=flat + VIX=low                         expect DOWN search  37% of  83   unseen  47% of  38  avg -0.11%
+  9:15 zone=inside + first candle=down + 5-day trend=up          expect DOWN search  38% of  64   unseen  43% of  23  avg +0.09%
+  200-day average=below + 5-day trend=down                       expect UP   search  59% of  51   unseen  56% of 106  avg +0.05%
+  9:15 zone=inside + first candle=down + 5-day trend=down        expect UP   search  59% of  41   unseen  56% of  34  avg -0.05%
+  first candle=down + 20-day trend=up + 5-day trend=up           expect DOWN search  38% of  63   unseen  48% of  27  avg +0.11%
+All signals lined up (fixed in advance):
+  all up   search: closed up 47% of 17 days, average -0.07%
+  all up   unseen: closed up 67% of 3 days, average +0.51%
+  all down search: closed up 60% of 10 days, average +0.14%
+  all down unseen: closed up 62% of 24 days, average +0.25%
+
+=== NIFTY BANK: 296 days to search (2024-11-22 to 2026-02-01), 198 unseen days (2026-02-02 to 2026-11-20) ===
+Average day, closed above the 9:20 price: 50% in search, 50% in unseen.
+535 rules tried, 17 looked promising in search, 6 of them still leaned the same way (5+ points) on unseen days.
+Held up: 35% of the promising rules. With random outcomes: 25% on average (6 of 40 random runs did as well or better).
+Strongest rules from search, and how they did unseen (up% = closed above the 9:20 price):
+  VIX=high                                                       expect UP   search  61% of  67   unseen  59% of  90  avg +0.28%
+  gap=flat + 20-day trend=down + 5-day trend=down                expect DOWN search  40% of  43   unseen  52% of  29  avg +0.04%
+  9:15 zone=down                                                 expect DOWN search  40% of  45   unseen  54% of  57  avg +0.21%
+  9:15 zone=down + first candle=down                             expect DOWN search  40% of  45   unseen  54% of  57  avg +0.21%
+  9:15 zone=inside + first candle=up + 20-day trend=up           expect DOWN search  40% of  55   unseen  50% of  16  avg +0.10%
+  9:15 zone=inside + first candle=up + VIX=low                   expect DOWN search  40% of  65   unseen  39% of  18  avg -0.17%
+  9:15 zone=inside + first candle=down + gap=flat                expect UP   search  61% of  66   unseen  38% of  21  avg -0.04%
+  200-day average=above + VIX=high                               expect UP   search  60% of  43   unseen  75% of  16  avg +0.58%
+All signals lined up (fixed in advance):
+  all up   search: closed up 56% of 48 days, average +0.06%
+  all up   unseen: closed up 61% of 18 days, average +0.41%
+  all down search: closed up 33% of 6 days, average -0.04%
+  all down unseen: closed up 52% of 29 days, average +0.26%

@@ -35,7 +35,7 @@ export function entryChecks(i: CheckIn): Check[] {
   const turned = !!c && (c.close - c.open) * dir > 0 && (c.close - i.stop) * dir > 0;
   return [
     { ok: inZone, label: 'Price in the entry zone', text: inZone ? `At ${f(i.price)}.` : risk <= 0 ? 'Price is beyond the stop: the plan no longer holds.' : `Wait for ${f(edge)} or ${i.long ? 'lower' : 'higher'}.` },
-    { ok: ratio != null && ratio >= MIN_RATIO, label: `Gain at least ${MIN_RATIO} × risk`, text: ratio == null ? 'No target, or price is beyond the stop.' : `Buying the move here: ${Math.max(0, ratio).toFixed(1)} gained for each 1 risked.` },
+    { ok: ratio != null && ratio >= MIN_RATIO, label: `Gain at least ${MIN_RATIO} × risk`, text: ratio == null ? 'No target, or price is beyond the stop.' : `Entering here: ${Math.max(0, ratio).toFixed(1)} gained for each 1 risked.` },
     { ok: agrees, label: 'Signals still agree', text: i.call ? `The call is ${i.call}.` : 'The call is not read yet.' },
     { ok: touched && turned, label: 'Candle turned back from the zone', text: !c ? 'No finished candle yet.' : touched && turned ? `The last candle reached the zone and closed ${i.long ? 'up' : 'down'}.` : touched ? 'In the zone, but the last candle has not turned yet.' : 'The last candle did not reach the zone.' },
     { ok: !i.deadZone && i.guard !== true, label: 'Market not blocking', text: i.guard ? 'The market guard says no trade.' : i.deadZone ? 'Price is inside the dead zone.' : 'No guard and no dead zone.' },
@@ -45,6 +45,11 @@ export function entryChecks(i: CheckIn): Check[] {
 export function readiness(checks: Check[]): { passed: number; word: 'READY' | 'ALMOST' | 'WAIT' } {
   const passed = checks.filter((c) => c.ok).length;
   return { passed, word: passed === checks.length ? 'READY' : passed === checks.length - 1 ? 'ALMOST' : 'WAIT' };
+}
+
+/** target 1 pays less than the stop risks: not worth taking */
+export function poorPlan(entry: number, stop: number, t1: number | null): boolean {
+  return t1 != null && Math.abs(t1 - entry) < Math.abs(entry - stop);
 }
 
 /** why a plan no longer applies at this price, or '' while it still does */
@@ -62,6 +67,7 @@ export function entryVerdict(i: CheckIn): Verdict {
   const over = planOver(i);
   if (over) return { tone: 'dn', title: 'NO ENTRY', text: `${over}. Wait for a new plan.` };
   if (i.tooFar) return { tone: 'warn', title: 'TOO FAR, IGNORE FOR NOW', text: `The entry ${f(i.entry)} is a long way from price (${f(i.price)}).` };
+  if (poorPlan(i.entry, i.stop, i.t1)) return { tone: 'warn', title: 'SKIP: TARGET TOO SMALL', text: `Target 1 is ${f(Math.abs(i.t1! - i.entry))} away but the stop risks ${f(Math.abs(i.entry - i.stop))}. Leave this plan.` };
   const side = i.long ? 'long' : 'short';
   const [zone, gain, agree, candle, clear] = entryChecks(i) as [Check, Check, Check, Check, Check];
   if (!clear.ok) return { tone: 'dn', title: 'NO ENTRY', text: i.guard ? 'The market guard says no trade.' : 'Price is inside the dead zone: no direction to trade.' };

@@ -1,6 +1,14 @@
 import type { ReactNode } from 'react';
 
 const P: Record<string, ReactNode> = {
+  home: <><path d="M3 11l9-8 9 8" /><path d="M5 10v10h5v-6h4v6h5V10" /></>,
+  bolt: <path d="M13 2L4 14h6l-1 8 9-12h-6z" />,
+  map: <><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z" /><path d="M9 4v14M15 6v14" /></>,
+  drum: <><ellipse cx="12" cy="5" rx="7" ry="2.5" /><path d="M5 5v14c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V5M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" /></>,
+  mountain: <path d="M2 20l7-13 4 7 3-4 6 10z" />,
+  stack: <><path d="M4 20v-4h4v4M10 20V10h4v10M16 20V4h4v16" /></>,
+  mirror: <><path d="M12 3v18" /><path d="M9 7H4M9 12H6M9 17H3M15 7h6M15 12h3M15 17h4" /></>,
+  record: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3.5" fill="currentColor" /></>,
   markets: <><path d="M3 17l5-5 4 3 7-8" /><path d="M15 7h4v4" /></>,
   scanner: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   chart: <><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-8" /><path d="M22 20H2" /></>,

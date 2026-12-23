@@ -227,6 +227,7 @@ export interface AppDeps {
   holidayList?: () => { list: { date: string; desc: string }[]; error: string | null };
   /** positional (swing) screener */
   positional?: PositionalControl;
+  swing?: import('../marketdata/swing.js').SwingService;
   /** futures contract curve */
   curve?: CurveControl;
   /** short covering / long unwinding */
@@ -268,6 +269,8 @@ export interface AppDeps {
   recorder?: import('../marketdata/recorder.js').Recorder;
   /** the commodity recorder (09:05 to 23:55); the routes take ?session=mcx */
   recorderMcx?: import('../marketdata/recorder.js').Recorder;
+  planHealth?: import('../marketdata/planHealth.js').PlanHealthService;
+  tradeNow?: import('../marketdata/tradeNow.js').TradeNowService;
   scorecard?: { view(): Promise<unknown> };
   reaction?: import('../marketdata/reaction.js').ReactionService;
   priceAlerts?: import('../marketdata/priceAlerts.js').PriceAlertService;
@@ -314,17 +317,18 @@ export interface AppDeps {
 
 const PUBLIC = new Set(['/health/ping', '/auth/kite/start', '/auth/kite/callback']);
 /** Paths that belong to the API. Everything else is the frontend (static files and client-side routes), which is public: it holds no data. */
-const API_PREFIXES = ['/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/journal', '/recorder', '/scorecard', '/reaction', '/pricealerts', '/heatmap', '/insight', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
+const API_PREFIXES = ['/swing', '/planhealth', '/tradenow', '/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/journal', '/recorder', '/scorecard', '/reaction', '/pricealerts', '/heatmap', '/insight', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
 const isApiPath = (p: string): boolean => API_PREFIXES.some((x) => p === x || p.startsWith(x + '/'));
 
 /** Builds the HTTP API. Read-only: there is no route that places or changes an order. */
 export function buildApp(d: AppDeps): FastifyInstance {
-  const app = Fastify({ logger: false, bodyLimit: 1_000_000 });
+  // behind a web proxy the device's own address arrives in X-Forwarded-For; it is believed only from a proxy on this machine or a private network
+  const app = Fastify({ logger: false, bodyLimit: 1_000_000, trustProxy: 'loopback, uniquelocal' });
   const now = d.now ?? Date.now;
 
   // brute-force protection for the app secret and a generous request ceiling, both per client address
   const authFails = new SlidingLimiter(10, 60_000, now);
-  const requests = new SlidingLimiter(600, 60_000, now);
+  const requests = new SlidingLimiter(3000, 60_000, now);
 
   app.addHook('onRequest', async (req, reply) => {
     const path = req.url.split('?')[0] ?? '';
@@ -670,6 +674,19 @@ export function buildApp(d: AppDeps): FastifyInstance {
     return d.reaction.load({ name: q.name, day, asOf });
   });
 
+  // how often price travelled to each given price on past days (the OI bars use it for the strikes)
+  app.get('/reaction/reach', async (req, reply) => {
+    if (!d.reaction) return reply.code(503).send({ error: 'reaction_not_available' });
+    const q = req.query as { name?: string; day?: string; asOf?: string; prices?: string };
+    if (!q.name) return reply.code(400).send({ error: 'name is required' });
+    const day = dayOk(q.day) ? q.day : d.defaultDay?.() ?? d.scan?.defaultDay();
+    if (!day) return reply.code(400).send({ error: 'day is required' });
+    const asOf = q.asOf && /^\d{2}:\d{2}$/.test(q.asOf) ? q.asOf : undefined;
+    const prices = (q.prices ?? '').split(',').map((x) => Number(x)).filter((x) => Number.isFinite(x));
+    if (!prices.length) return reply.code(400).send({ error: 'prices are required' });
+    return d.reaction.reachAt({ name: q.name, day, asOf }, prices);
+  });
+
   app.get('/levels', async (req, reply) => {
     if (!d.outlook) return reply.code(503).send({ error: 'outlook_not_available' });
     const q = req.query as { name?: string; day?: string; asOf?: string };
@@ -892,6 +909,16 @@ export function buildApp(d: AppDeps): FastifyInstance {
     return runBackground(() => d.positional!.start({ day, asOf, names, fresh: !!b.fresh }));
   });
 
+  app.get('/swing', async (_req, reply) => {
+    if (!d.swing) return reply.code(503).send({ error: 'swing_not_available' });
+    return d.swing.view();
+  });
+  app.post('/swing/scan', async (_req, reply) => {
+    if (!d.swing) return reply.code(503).send({ error: 'swing_not_available' });
+    runBackground(async () => d.swing!.scan()).catch(() => undefined);
+    return { ok: true };
+  });
+
   app.post('/positional/stop', async (_req, reply) => {
     if (!d.positional) return reply.code(503).send({ error: 'positional_not_available' });
     d.positional.cancel();
@@ -1109,6 +1136,17 @@ export function buildApp(d: AppDeps): FastifyInstance {
     return d.futFlow.buildup((req.query as { refresh?: string }).refresh === '1');
   });
 
+  app.get('/insight/nextday', async (req, reply) => {
+    if (!d.indexOdds) return reply.code(503).send({ error: 'indexodds_not_available' });
+    const r = insightReq(req.query as { name?: string; day?: string });
+    if (!r) return reply.code(400).send({ error: 'name and day are required' });
+    try {
+      return await d.indexOdds.next(r.name, r.day);
+    } catch (e) {
+      return reply.code(404).send({ error: (e as Error).message });
+    }
+  });
+
   app.get('/insight/indexodds', async (req, reply) => {
     if (!d.indexOdds) return reply.code(503).send({ error: 'indexodds_not_available' });
     const r = insightReq(req.query as { name?: string; day?: string });
@@ -1162,6 +1200,38 @@ export function buildApp(d: AppDeps): FastifyInstance {
     return { rows: await d.insights.radar(names, dayFor, asOf) };
   });
 
+  // is the plan still behaving? and "I'm in" / "I'm out" for your own entry
+  app.get('/planhealth', async (req, reply) => {
+    if (!d.planHealth) return reply.code(503).send({ error: 'plan_health_not_available' });
+    const name = (req.query as { name?: string }).name;
+    return name ? { view: d.planHealth.view(name) } : { items: d.planHealth.all() };
+  });
+  // the one instruction for an index and the record of its calls
+  app.get('/tradenow', async (req, reply) => {
+    if (!d.tradeNow) return reply.code(503).send({ error: 'trade_now_not_available' });
+    const name = (req.query as { name?: string }).name;
+    if (!name) return reply.code(400).send({ error: 'name is required' });
+    return d.tradeNow.view(name);
+  });
+  app.post('/planhealth/position', async (req, reply) => {
+    if (!d.planHealth) return reply.code(503).send({ error: 'plan_health_not_available' });
+    const b = (req.body ?? {}) as { name?: string; price?: number; levels?: { long?: boolean; stop?: number; t1?: number } };
+    if (!b.name) return reply.code(400).send({ error: 'name is required' });
+    const l = b.levels;
+    const levels = l && typeof l.long === 'boolean' && Number(l.stop) > 0 && Number(l.t1) > 0 ? { long: l.long, stop: Number(l.stop), t1: Number(l.t1) } : undefined;
+    try {
+      return { position: await d.planHealth.enter(b.name, Number(b.price) || undefined, levels) };
+    } catch (e) {
+      return reply.code(409).send({ error: (e as Error).message });
+    }
+  });
+  app.delete('/planhealth/position', async (req, reply) => {
+    if (!d.planHealth) return reply.code(503).send({ error: 'plan_health_not_available' });
+    const name = (req.query as { name?: string }).name;
+    if (!name) return reply.code(400).send({ error: 'name is required' });
+    await d.planHealth.leave(name);
+    return { ok: true };
+  });
   app.get('/alerts', async (req, reply) => {
     if (!d.alerts) return reply.code(503).send({ error: 'alerts_not_available' });
     const since = Number((req.query as { since?: string }).since) || 0;

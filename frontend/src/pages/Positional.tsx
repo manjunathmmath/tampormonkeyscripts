@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, type ScanState } from '../api';
 import { dayFor, getSnapshot, signed, tone } from '../lib/format';
 import { Loading, useLive } from './DashboardPanels';
 import { IconButton } from '../components/IconButton';
+import { PosDetails, type Row as PosRow } from '../components/PosChip';
 import { TrackBell } from '../components/TrackBell';
 import { WeightedPositional } from '../components/WeightedPositional';
 
@@ -28,7 +29,10 @@ export interface PRow {
   extensionNote?: string;
   exitCriteria?: string;
   at?: number;
+  swing?: SwingRule | null;
 }
+export interface Tally { n: number; target: number; stop: number; sumR: number }
+export interface SwingRule { call: 'BUY' | 'WAIT_BUY' | 'SELL' | 'WAIT_SELL' | 'NONE'; entry: number | null; stop: number | null; target: number | null; from50: number | null; rule: Tally; any: Tally; timing?: Record<'EARLY' | 'MID' | 'LATE' | 'NOT', Tally> }
 export interface PState {
   state?: string;
   day?: string;
@@ -50,54 +54,49 @@ const SCOPES: { id: Scope; label: string; tip: string }[] = [
   { id: 'nifty50', label: 'NIFTY 50', tip: 'The index and its 50 stocks' },
   { id: 'banknifty', label: 'BANK NIFTY', tip: 'The index and its stocks' },
   { id: 'dashboard', label: 'WEIGHTED', tip: 'The two indices and the live top-10 stocks of each' },
-  { id: 'mcx', label: 'INDEX + MCX', tip: 'The two indices and the commodities' },
+  { id: 'mcx', label: 'INDEX + MCX', tip: 'NIFTY 50, Bank Nifty, SENSEX and the commodities' },
 ];
 
-const GROUPS: { label: string; tabs: { id: string; label: string; match: (v: string) => boolean; tone: string }[] }[] = [
-  { label: 'ALL', tabs: [{ id: 'ALL', label: 'ALL', match: () => true, tone: '' }] },
-  {
-    label: 'BULLISH',
-    tabs: [
-      { id: 'STRONG BUY', label: 'STRONG BUY', match: (v) => v.includes('STRONG BUY'), tone: 'up' },
-      { id: 'BUY', label: 'BUY (ANY)', match: (v) => v.includes('BUY'), tone: 'up' },
-    ],
-  },
-  {
-    label: 'BEARISH',
-    tabs: [
-      { id: 'STRONG SELL', label: 'STRONG SELL', match: (v) => v.includes('STRONG SELL'), tone: 'dn' },
-      { id: 'SELL', label: 'SELL (ANY)', match: (v) => v.includes('SELL'), tone: 'dn' },
-    ],
-  },
-  {
-    label: 'STAGE',
-    tabs: [
-      { id: 'LONGF', label: 'LONG forming', match: (v) => v.includes('LONG forming'), tone: 'up' },
-      { id: 'SHORTF', label: 'SHORT forming', match: (v) => v.includes('SHORT forming'), tone: 'dn' },
-      { id: 'BASING', label: 'BASING', match: (v) => /basing/i.test(v), tone: 'warn' },
-      { id: 'TOPPING', label: 'TOPPING', match: (v) => /topping/i.test(v), tone: 'warn' },
-    ],
-  },
-  { label: 'WATCH', tabs: [{ id: 'WATCH', label: 'WATCH', match: (v) => v.startsWith('WATCH'), tone: 'warn' }] },
-];
-const ALL_TABS = GROUPS.flatMap((g) => g.tabs);
-const txt = (t: string): string => t.replace(/&times;/g, '×').replace(/&minus;/g, '−').replace(/&plus;/g, '+').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-const verdictTone = (v: string): string => (v.includes('BUY') || v.includes('LONG') ? 'up' : v.includes('SELL') || v.includes('SHORT') ? 'dn' : 'flat');
+type Call = SwingRule['call'];
+const CALL: Record<Call, { label: string; tone: string; say: string }> = {
+  BUY: { label: 'Buy', tone: 'up', say: 'uptrend, price near its 50-day average' },
+  WAIT_BUY: { label: 'Wait for a dip', tone: 'warn', say: 'uptrend, but the price has run ahead' },
+  SELL: { label: 'Sell', tone: 'dn', say: 'downtrend, price near its 50-day average' },
+  WAIT_SELL: { label: 'Wait for a bounce', tone: 'warn', say: 'downtrend, but the price has already fallen far' },
+  NONE: { label: 'No trade', tone: 'flat', say: 'no clear trend' },
+};
+const TABS: (Call | 'ALL')[] = ['BUY', 'SELL', 'WAIT_BUY', 'WAIT_SELL', 'NONE', 'ALL'];
 const timingOf = (r: PRow): string => r.since?.label?.split(' ')[0]?.toUpperCase() ?? 'NO READ';
 const TIMING_ORDER = ['EARLY', 'MID', 'LATE', 'NOT', 'NO READ'];
-const TIMING_NOTE: Record<string, string> = {
-  EARLY: 'under 2.5 ATR travelled: best time to look at the plan',
-  MID: '2.5 to 6 ATR travelled: take it at the plan entry, not above it',
-  LATE: '6 ATR or more travelled (or stretched from the 50-day line): wait for a pullback',
-  NOT: 'price is behind where the view started: the view is not working',
-  'NO READ': 'no view yet',
-};
+/** fewer past trades than this say nothing about one stock */
+const MIN_TRADES = 8;
+/** a timing group smaller than this is greyed: a few trades swing its average widely */
+const MIN_SPLIT = 30;
+const pctOf = (k: number, n: number): number => (n ? Math.round((k / n) * 100) : 0);
+const avgR = (t: Tally): number => (t.n ? t.sumR / t.n : 0);
+const add = (a: Tally, b: Tally): Tally => ({ n: a.n + b.n, target: a.target + b.target, stop: a.stop + b.stop, sumR: a.sumR + b.sumR });
+const ZERO: Tally = { n: 0, target: 0, stop: 0, sumR: 0 };
 const SORTS: Record<string, (a: PRow, b: PRow) => number> = {
-  Conviction: (a, b) => (b.convictionPct ?? -1) - (a.convictionPct ?? -1),
+  'Best record': (a, b) => score(b) - score(a),
   Name: (a, b) => a.name.localeCompare(b.name),
-  'R:R': (a, b) => (b.riskReward ?? -1) - (a.riskReward ?? -1),
-  '20D move': (a, b) => Math.abs(b.pctChg20) - Math.abs(a.pctChg20),
+  'Earliest first': (a, b) => TIMING_ORDER.indexOf(timingOf(a)) - TIMING_ORDER.indexOf(timingOf(b)) || (a.since?.days ?? 1e9) - (b.since?.days ?? 1e9),
+  '20-day move': (a, b) => Math.abs(b.pctChg20) - Math.abs(a.pctChg20),
 };
+const stageOf = (r: PRow): string => {
+  const d = r.primary?.dir;
+  if (d === 1) return 'Stage 2 confirmed';
+  if (d === -1) return 'Stage 4 confirmed';
+  const label = r.primary?.label?.split('(')[0]?.trim() ?? '';
+  return d === 0.5 ? 'Stage 2 forming' : d === -0.5 ? 'Stage 4 forming' : label.replace(' — ', ', ');
+};
+const TIMING: Record<string, { label: string; tone: string; say: string }> = {
+  EARLY: { label: 'Early', tone: 'up', say: 'under 2.5 average daily ranges travelled' },
+  MID: { label: 'Mid', tone: 'warn', say: '2.5 to 6 daily ranges travelled' },
+  LATE: { label: 'Late', tone: 'dn', say: '6 daily ranges or more, or stretched from the 50-day average' },
+  NOT: { label: 'Not working', tone: 'dn', say: 'price is behind where the view started' },
+};
+/** rows with enough past trades first, by their average result */
+const score = (r: PRow): number => (r.swing && r.swing.rule.n >= MIN_TRADES ? avgR(r.swing.rule) : -99);
 
 const KEY = 'groot.pos';
 const read = <T,>(k: string, d: T): T => {
@@ -116,37 +115,25 @@ const save = (k: string, v: unknown): void => {
   }
 };
 
-/** The full swing screener, as in the userscript: choose what to scan, filter by verdict, group by timing, scan one name again. */
+/** The swing screener: choose what to scan; each name gets a price-only rating, a plan and the record of that same rule on its own past. */
 export function Positional({ go }: { go: (p: string) => void }) {
   const [fast, setFast] = useState(false);
   const { data: s, err } = useLive<PState>('/positional', 3000, fast);
   useEffect(() => setFast(!!s && !s.state && s.running), [s]);
   const { data: zones } = useLive<ScanState>(`/scan915?day=${dayFor('NIFTY 50')}`, 60000);
   const [scope, setScope] = useState<Scope>(() => read<Scope>('scope', 'dashboard'));
-  const [tab, setTab] = useState<string>(() => read('tab', 'ALL'));
-  const [minConv, setMinConv] = useState<number>(() => read('min', 0));
   const [q, setQ] = useState('');
-  const [grp, setGrp] = useState<boolean>(() => read('grp', true));
-  const [only, setOnly] = useState(false);
-  const [sort, setSort] = useState<string>(() => read('sort', 'Conviction'));
+  const [sort, setSort] = useState<string>(() => read('sort2', 'Best record'));
+  const [tab, setTab] = useState<Call | 'ALL'>(() => read('call', 'BUY'));
+  useEffect(() => save('call', tab), [tab]);
+  const [when_, setWhen] = useState('ANY');
   const [busy, setBusy] = useState<string | null>(null);
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches);
-  useEffect(() => {
-    const m = window.matchMedia('(max-width: 760px)');
-    const f = (): void => setNarrow(m.matches);
-    m.addEventListener('change', f);
-    return () => m.removeEventListener('change', f);
-  }, []);
   const [view, setView] = useState<'list' | 'weights'>(() => read('view', 'list'));
   useEffect(() => save('view', view), [view]);
   useEffect(() => save('scope', scope), [scope]);
-  useEffect(() => save('tab', tab), [tab]);
-  useEffect(() => save('min', minConv), [minConv]);
-  useEffect(() => save('grp', grp), [grp]);
-  useEffect(() => save('sort', sort), [sort]);
+  useEffect(() => save('sort2', sort), [sort]);
 
   const scanned = !!s && !s.state;
   const running = scanned && s.running;
@@ -190,108 +177,77 @@ export function Positional({ go }: { go: (p: string) => void }) {
   }, [old, running, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const oldest = rowsAll.reduce<number | null>((a, r) => (r.at && (a == null || r.at < a) ? r.at : a), null);
   const when = (ms: number): string => new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const tabMatch = ALL_TABS.find((t) => t.id === tab)?.match ?? (() => true);
   const needle = q.trim().toLowerCase();
-  // counts follow every filter except the verdict tab, so a tab's count is what it will show
-  const base = useMemo(() => rowsAll.filter((r) => (r.convictionPct ?? 0) >= minConv && (!needle || r.name.toLowerCase().includes(needle)) && (!only || r.tradeable)), [rowsAll, minConv, needle, only]);
-  const shown = useMemo(() => base.filter((r) => tabMatch(r.verdict)).sort(SORTS[sort] ?? SORTS.Conviction!), [base, tab, sort]); // eslint-disable-line react-hooks/exhaustive-deps
-  const counts = (m: (v: string) => boolean): number => base.filter((r) => m(r.verdict)).length;
-  const topBuy = rowsAll.filter((r) => r.tradeable && verdictTone(r.verdict) === 'up').sort(SORTS.Conviction!).slice(0, 6);
-  const topSell = rowsAll.filter((r) => r.tradeable && verdictTone(r.verdict) === 'dn').sort(SORTS.Conviction!).slice(0, 6);
-  const groups = useMemo(() => {
-    if (!grp) return [{ key: '', rows: shown }];
-    return TIMING_ORDER.map((k) => ({ key: k, rows: shown.filter((r) => timingOf(r) === k) })).filter((g) => g.rows.length);
-  }, [grp, shown]);
+  const found = useMemo(() => rowsAll.filter((r) => !needle || r.name.toLowerCase().includes(needle)), [rowsAll, needle]);
+  const callOf = (r: PRow): Call | null => r.swing?.call ?? null;
+  const inTab = found.filter((r) => tab === 'ALL' || callOf(r) === tab);
+  const shown = inTab.filter((r) => when_ === 'ANY' || timingOf(r) === when_).sort(SORTS[sort] ?? SORTS['Best record']!);
+  const unrated = scanned ? rowsAll.filter((r) => !r.swing).length : 0;
+  // the rule's record across every name scanned: far more cases than any one stock has
+  const pooled = (side: 'BUY' | 'SELL'): { rule: Tally; any: Tally } =>
+    rowsAll.reduce((t, r) => {
+      const c = callOf(r);
+      const own = side === 'SELL' ? c === 'SELL' || c === 'WAIT_SELL' : c !== 'SELL' && c !== 'WAIT_SELL';
+      return r.swing && own ? { rule: add(t.rule, r.swing.rule), any: add(t.any, r.swing.any) } : t;
+    }, { rule: ZERO, any: ZERO });
 
-  const row = (r: PRow) => (
-    <>
-      <tr key={r.name} className={`prow ${verdictTone(r.verdict)} ${open === r.name ? 'open' : ''}`}>
-        <td className="pname">
-          <button className="chev" aria-label={`Details of ${r.name}`} aria-expanded={open === r.name} onClick={() => setOpen(open === r.name ? null : r.name)}>{open === r.name ? '⌄' : '›'}</button>
-          <b>{r.name}</b>
-          <span className="rowtools">
-            <button className="icon-btn" title={`Scan ${r.name} again`} disabled={!!busy || running} onClick={() => void start([r.name], null, r.name, false)}>{busy === r.name ? '…' : '↻'}</button>
-            <TrackBell name={r.name} />
-            <button className="icon-btn" title={`Open ${r.name} in the Chart View`} onClick={() => go(`chart/${encodeURIComponent(r.name)}/${dayFor(r.name)}`)}>▤</button>
-          </span>
-        </td>
-        <td><span className={`vchip ${verdictTone(r.verdict)}`}>{r.verdict}</span></td>
-        <td className="num"><b>{r.convictionPct ?? '—'}</b>{r.convictionPct != null && '%'}</td>
-        <td className="num">{r.ltp.toFixed(1)}</td>
-        <td title={r.primary?.label}>{r.trendLabel}<small className="muted block">{r.breakoutLabel}</small></td>
-        <td className="num"><span className={tone(r.pctChg20)}>{signed(r.pctChg20, 1)}%</span><small className={`block ${tone(r.relStrength)}`}>{signed(r.relStrength, 1)}%</small></td>
-        <td>{r.oiLabel}<small className="muted block">{r.curveLabel}</small></td>
-        <td className={`num ${tone(r.overlayTotal)}`}>{r.overlayTotal.toFixed(1)}</td>
-        <td className={tone(r.since?.favPct ?? 0)}>{r.since ? `${r.since.atLeast ? '≥' : ''}${r.since.days}d · ${signed(r.since.favPct ?? 0, 1)}% · ${timingOf(r)}` : '—'}</td>
-        <td className="num">
-          {r.entry != null ? r.entry.toFixed(1) : '—'}
-          {r.entry != null && Math.abs(r.entry / r.ltp - 1) >= 0.005 && <small className="muted block">wait for {r.entry < r.ltp ? 'pullback' : 'bounce'} ({signed((r.entry / r.ltp - 1) * 100, 1)}%)</small>}
-        </td>
-        <td className="num">{r.target?.toFixed(1) ?? '—'}</td>
-        <td className="num">{r.stop?.toFixed(1) ?? '—'}</td>
-        <td className="num">{r.riskReward?.toFixed(1) ?? '—'}</td>
-      </tr>
-      {open === r.name && (
-        <tr className="pdetail">
-          <td colSpan={13}>
-            <p><b>View:</b> {r.primary?.label ?? '—'}</p>
-            {r.since && <p><b>Timing:</b> {txt(r.since.advice)}</p>}
-            {r.extensionNote && <p><b>Stretch:</b> {txt(r.extensionNote)}</p>}
-            {r.exitCriteria && <p><b>Exit:</b> {txt(r.exitCriteria)}</p>}
-          </td>
-        </tr>
-      )}
-    </>
-  );
+  const byTiming = (side: 'BUY' | 'SELL') =>
+    (['EARLY', 'MID', 'LATE', 'NOT'] as const).map((k) => ({
+      k,
+      t: rowsAll.reduce((a, r) => {
+        const c = callOf(r);
+        const mine = side === 'SELL' ? c === 'SELL' || c === 'WAIT_SELL' : c !== 'SELL' && c !== 'WAIT_SELL';
+        const x = r.swing?.timing?.[k];
+        return mine && x ? add(a, x) : a;
+      }, ZERO),
+    }));
 
-  const card = (r: PRow) => (
-    <article key={r.name} className={`pcard ${verdictTone(r.verdict)}`}>
-      <div className="pc-top">
-        <b className="pc-name">{r.name}</b>
-        <span className={`vchip ${verdictTone(r.verdict)}`}>{r.verdict.replace(/\(.*\)/, '').trim()}</span>
-        <span className="pc-conv num">{r.convictionPct ?? '—'}{r.convictionPct != null && '%'}</span>
+  const record = (side: 'BUY' | 'SELL') => {
+    const { rule, any } = pooled(side);
+    if (!rule.n) return null;
+    const better = avgR(rule) - avgR(any);
+    const verdict = avgR(rule) <= 0 ? 'lost money in the past' : better >= 0.05 ? 'did better than entering on any day' : 'did no better than entering on any day';
+    const t = avgR(rule) <= 0 ? 'dn' : better >= 0.05 ? 'up' : 'warn';
+    return (
+      <div className={`sw-rec ${t}`} title={`Every past trade of the ${side.toLowerCase()} rule on the names scanned: entry at the next day's open, stop 1.5 and target 2.5 average daily ranges, 20 sessions at most. Results are in units of the risk and before costs. "Any day" is the same trade entered without the rule.`}>
+        <small>{side === 'BUY' ? 'Buy rule' : 'Sell rule'} · {rule.n.toLocaleString('en-IN')} past trades</small>
+        <b>{verdict}</b>
+        <span className="num">Average {signed(avgR(rule), 2)} × risk · target {pctOf(rule.target, rule.n)}% · stop {pctOf(rule.stop, rule.n)}%</span>
+        <span className="num muted">Any day: {signed(avgR(any), 2)} × risk · target {pctOf(any.target, any.n)}% · stop {pctOf(any.stop, any.n)}%</span>
+        {byTiming(side).some((x) => x.t.n > 0) && (
+          <table className="sw-split num">
+            <thead><tr><th>Entered</th><th>Trades</th><th>Average × risk</th><th>Target</th><th>Stop</th></tr></thead>
+            <tbody>
+              {byTiming(side).map(({ k, t: x }) => (
+                <tr key={k} className={x.n < MIN_SPLIT ? 'thin' : ''} title={x.n < MIN_SPLIT ? 'Too few trades to compare' : TIMING[k]!.say}>
+                  <th>{TIMING[k]!.label}</th>
+                  <td>{x.n.toLocaleString('en-IN')}</td>
+                  <td className={x.n < MIN_SPLIT ? '' : avgR(x) > 0 ? 'up' : 'dn'}>{x.n ? signed(avgR(x), 2) : '—'}</td>
+                  <td>{x.n ? `${pctOf(x.target, x.n)}%` : '—'}</td>
+                  <td>{x.n ? `${pctOf(x.stop, x.n)}%` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
-      <div className="pc-meta num">
-        <span>{r.ltp.toFixed(1)}</span>
-        <span className={tone(r.pctChg20)}>20D {signed(r.pctChg20, 1)}%</span>
-        <span className={tone(r.since?.favPct ?? 0)}>{r.since ? `${r.since.days}d · ${timingOf(r)}` : 'no read'}</span>
-      </div>
-      <div className="pc-plan num">
-        <span><small>Entry</small>{r.entry != null ? r.entry.toFixed(1) : '—'}</span>
-        <span><small>Target</small>{r.target?.toFixed(1) ?? '—'}</span>
-        <span><small>Stop</small>{r.stop?.toFixed(1) ?? '—'}</span>
-        <span><small>R:R</small>{r.riskReward?.toFixed(1) ?? '—'}</span>
-      </div>
-      {r.entry != null && Math.abs(r.entry / r.ltp - 1) >= 0.005 && <p className="pc-wait">wait for {r.entry < r.ltp ? 'a pullback' : 'a bounce'} to {r.entry.toFixed(1)} ({signed((r.entry / r.ltp - 1) * 100, 1)}%)</p>}
-      <div className="pc-actions">
-        <IconButton icon={open === r.name ? 'up' : 'down'} label={open === r.name ? 'Less detail' : 'More detail'} on={open === r.name} onClick={() => setOpen(open === r.name ? null : r.name)} />
-        <IconButton icon="refresh" label={`Scan ${r.name} again`} disabled={!!busy || running} onClick={() => void start([r.name], null, r.name, false)} />
-        <IconButton icon="chart" label={`Open ${r.name} in the Chart View`} onClick={() => go(`chart/${encodeURIComponent(r.name)}/${dayFor(r.name)}`)} />
-        <TrackBell name={r.name} />
-      </div>
-      {open === r.name && (
-        <dl className="pc-more">
-          <dt>Trend</dt><dd>{r.trendLabel}</dd>
-          <dt>Breakout</dt><dd>{r.breakoutLabel}</dd>
-          <dt>Rel. strength</dt><dd className={tone(r.relStrength)}>{signed(r.relStrength, 1)}%</dd>
-          <dt>Futures OI</dt><dd>{r.oiLabel}</dd>
-          <dt>Curve</dt><dd>{r.curveLabel}</dd>
-          <dt>Overlay</dt><dd>{r.overlayTotal.toFixed(1)}</dd>
-          {r.primary && <><dt>View</dt><dd>{txt(r.primary.label)}</dd></>}
-          {r.since && <><dt>Timing</dt><dd>{txt(r.since.advice)}</dd></>}
-          {r.extensionNote && <><dt>Stretch</dt><dd>{txt(r.extensionNote)}</dd></>}
-          {r.exitCriteria && <><dt>Exit</dt><dd>{txt(r.exitCriteria)}</dd></>}
-        </dl>
-      )}
-    </article>
-  );
+    );
+  };
+
+  const own = (r: PRow) => {
+    const t = r.swing?.rule;
+    if (!t || !t.n) return <span className="muted">never before</span>;
+    if (t.n < MIN_TRADES) return <span className="muted">only {t.n} past trades</span>;
+    return <><b className={avgR(t) > 0 ? 'up' : 'dn'}>{signed(avgR(t), 2)} × risk</b><small className="muted block">target {t.target} of {t.n} · stop {t.stop}</small></>;
+  };
+  const price = (n: number | null | undefined): string => (n == null ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: 1 }));
 
   return (
     <div className="page positional-page">
       <header className="page-head">
         <div>
           <h1>Positional screener</h1>
-          <p className="sub">Swing view on daily candles{s && !s.state && s.day ? ` · data as of ${s.day}` : ''}{oldest ? ` · read ${when(oldest)}` : ''}</p>
+          <p className="sub">Swing trades from daily prices{s && !s.state && s.day ? ` · data as of ${s.day}` : ''}{oldest ? ` · read ${when(oldest)}` : ''}</p>
         </div>
         <div className="seg" role="group" aria-label="View">
           <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>List</button>
@@ -328,87 +284,78 @@ export function Positional({ go }: { go: (p: string) => void }) {
         <p className="muted state-note">Not scanned yet. Pick what to scan above and press Scan.</p>
       ) : (
         <>
-          <div className="pos-tabs" role="tablist" aria-label="Verdict">
-            {GROUPS.map((g) => (
-              <div key={g.label} className="pos-tabgrp">
-                {g.label !== 'ALL' && <span className="pos-tabgrp-l">{g.label}</span>}
-                {g.tabs.map((t) => (
-                  <button key={t.id} role="tab" aria-selected={tab === t.id} className={`ptab ${t.tone} ${tab === t.id ? 'on' : ''}`} onClick={() => setTab(t.id)}>
-                    {t.label} <small>{counts(t.match)}</small>
-                  </button>
-                ))}
-              </div>
+          {unrated > 0 && !running && <p className="banner">{unrated} names were read before this rating existed. Press the re-scan button to rate them.</p>}
+          <div className="sw-recs">{record('BUY')}{record('SELL')}</div>
+
+          <div className="pos-tabs" role="tablist" aria-label="Rating">
+            {TABS.map((t) => (
+              <button key={t} role="tab" aria-selected={tab === t} className={`ptab ${t === 'ALL' ? '' : CALL[t].tone} ${tab === t ? 'on' : ''}`} title={t === 'ALL' ? 'Every name' : CALL[t].say} onClick={() => setTab(t)}>
+                {t === 'ALL' ? 'All' : CALL[t].label} <small>{t === 'ALL' ? found.length : found.filter((r) => callOf(r) === t).length}</small>
+              </button>
+            ))}
+            <input type="search" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the results" />
+            <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">{Object.keys(SORTS).map((k) => <option key={k}>{k}</option>)}</select>
+          </div>
+
+          <div className="sw-when" role="group" aria-label="Timing">
+            <span>Timing</span>
+            <button className={`chip ${when_ === 'ANY' ? 'on' : ''}`} onClick={() => setWhen('ANY')}>Any <small>{inTab.length}</small></button>
+            {Object.entries(TIMING).map(([k, t]) => (
+              <button key={k} className={`chip ${when_ === k ? 'on' : ''}`} title={t.say} onClick={() => setWhen(k)}>{t.label} <small>{inTab.filter((r) => timingOf(r) === k).length}</small></button>
             ))}
           </div>
 
-          <div className="pos-filters">
-            <span className="small-note"><b>Market:</b> {s.market.label} · {s.market.buy} buy · {s.market.sell} sell · {s.market.watch} watch ({s.market.scanned} scanned)</span>
-            <label className="field-inline">Min conv % <input type="number" min={0} max={100} value={minConv} onChange={(e) => setMinConv(Math.max(0, Math.min(100, Number(e.target.value) || 0)))} /></label>
-            <input type="search" placeholder="Search results…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the results" />
-            <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">{Object.keys(SORTS).map((k) => <option key={k}>{k}</option>)}</select>
-            <button className={`chip ${only ? 'on' : ''}`} onClick={() => setOnly(!only)}>Tradeable</button>
-            <label className="field-inline"><input type="checkbox" checked={grp} onChange={(e) => setGrp(e.target.checked)} /> Group by timing</label>
-          </div>
-
-          {(topBuy.length > 0 || topSell.length > 0) && (
-            <div className="pos-top">
-              {topBuy.length > 0 && <><span className="pos-top-l up">TOP BUY</span>{topBuy.map((r) => <button key={r.name} className="chip up" onClick={() => { setQ(r.name); setOpen(r.name); }}>{r.name} <b>{signed(r.overlayTotal, 1)}</b></button>)}</>}
-              {topSell.length > 0 && <><span className="pos-top-l dn">TOP SELL</span>{topSell.map((r) => <button key={r.name} className="chip dn" onClick={() => { setQ(r.name); setOpen(r.name); }}>{r.name} <b>{signed(r.overlayTotal, 1)}</b></button>)}</>}
-            </div>
-          )}
-
-          <div className="small-note pos-timing">
-            Timing of the {shown.length} shown:{' '}
-            {TIMING_ORDER.map((k) => ({ k, n: shown.filter((r) => timingOf(r) === k).length })).filter((x) => x.n).map((x) => <span key={x.k} className="pos-tcount">{x.k} <b>{x.n}</b></span>)}
-          </div>
-
-          {narrow ? (
-            <div className="pos-cards">
-              {groups.map((g) => (
-                <div key={g.key || 'all'}>
-                  {g.key && (
-                    <button className="pc-group" onClick={() => setFolded({ ...folded, [g.key]: !folded[g.key] })} aria-expanded={!folded[g.key]}>
-                      <b>{g.key}</b> {g.rows.length} · {TIMING_NOTE[g.key]} <span>{folded[g.key] ? '▸' : '▾'}</span>
-                    </button>
-                  )}
-                  {!folded[g.key] && g.rows.map(card)}
-                </div>
-              ))}
-              {!shown.length && <p className="muted">{rowsAll.length ? 'Nothing matches these filters.' : 'No rows yet.'}</p>}
-            </div>
-          ) : (
           <div className="tablewrap pos-table">
-            <table className="tbl">
+            <table className="tbl sw-tbl">
               <thead>
-                <tr><th>Symbol</th><th>Verdict</th><th>Conv.</th><th>LTP</th><th>Trend · breakout</th><th title="Price change over 20 days, and below it the strength against the index">20D · vs index</th><th>Futures OI · curve</th><th>Overlay</th><th>View since · timing</th><th>Entry</th><th>Target</th><th>Stop</th><th>R:R</th></tr>
+                <tr><th>Name</th><th>What to do</th><th title="How far the move has already gone since the view began">Timing</th><th>Price</th><th>Entry</th><th>Stop</th><th>Target</th><th title="This rule's past trades on this name alone">Its own record</th><th>20 days</th></tr>
               </thead>
               <tbody>
-                {groups.map((g) => (
-                  <GroupRows key={g.key || 'all'} g={g} folded={!!folded[g.key]} toggle={() => setFolded({ ...folded, [g.key]: !folded[g.key] })} total={shown.length} render={row} />
-                ))}
-                {!shown.length && <tr><td colSpan={13} className="muted">{rowsAll.length ? 'Nothing matches these filters.' : 'No rows yet.'}</td></tr>}
+                {shown.map((r) => {
+                  const w = r.swing;
+                  const c = w ? CALL[w.call] : null;
+                  return (
+                    <Fragment key={r.name}>
+                      <tr className={`prow ${c?.tone ?? ''} ${open === r.name ? 'open' : ''}`}>
+                        <td className="pname">
+                          <button className="chev" aria-label={`Details of ${r.name}`} aria-expanded={open === r.name} onClick={() => setOpen(open === r.name ? null : r.name)}>{open === r.name ? '⌄' : '›'}</button>
+                          <b>{r.name}</b>
+                          <span className="rowtools">
+                            <button className="icon-btn" title={`Scan ${r.name} again`} disabled={!!busy || running} onClick={() => void start([r.name], null, r.name, false)}>{busy === r.name ? '…' : '↻'}</button>
+                            <TrackBell name={r.name} />
+                            <button className="icon-btn" title={`Open ${r.name} in the Chart View`} onClick={() => go(`chart/${encodeURIComponent(r.name)}/${dayFor(r.name)}`)}>▤</button>
+                          </span>
+                        </td>
+                        <td data-l="What to do">{c ? <><span className={`vchip ${c.tone}`}>{c.label}</span><small className="muted block">{stageOf(r) ? <b>{stageOf(r)} · </b> : null}{c.say}</small></> : <span className="muted">scan again</span>}</td>
+                        <td data-l="Timing">{r.since && TIMING[timingOf(r)] ? <><span className={`vchip ${TIMING[timingOf(r)]!.tone}`} title={TIMING[timingOf(r)]!.say}>{TIMING[timingOf(r)]!.label}</span><small className="muted block num">{r.since.atLeast ? '≥' : ''}{r.since.days} days · {signed(r.since.favPct ?? 0, 1)}% since</small></> : <span className="muted">—</span>}</td>
+                        <td className="num" data-l="Price">{price(r.ltp)}</td>
+                        <td className="num" data-l="Entry">{price(w?.entry)}</td>
+                        <td className="num" data-l="Stop">{price(w?.stop)}</td>
+                        <td className="num" data-l="Target">{price(w?.target)}</td>
+                        <td className="num" data-l="Its record">{own(r)}</td>
+                        <td className="num" data-l="20 days"><span className={tone(r.pctChg20)}>{signed(r.pctChg20, 1)}%</span></td>
+                      </tr>
+                      {open === r.name && (
+                        <tr className="pdetail">
+                          <td colSpan={9}>
+                            <div className="sw-more">
+                              <b>{r.verdict}{r.convictionPct != null ? ` · conviction ${r.convictionPct}%` : ''}</b>
+                              <span className="muted">The screener's fuller read, for information. The rating and record above use only the daily price rule, so the two can differ.</span>
+                              <PosDetails r={r as unknown as PosRow} day={s.day} />
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+                {!shown.length && <tr><td colSpan={9} className="muted">{rowsAll.length ? 'No name has this rating. Try another tab.' : 'No rows yet.'}</td></tr>}
               </tbody>
             </table>
           </div>
-          )}
-          <p className="small-note">Conviction counts how many of the scanner's own checks line up (Minervini, Weinstein, Clenow rules with ATR stops). It is not a back-tested probability, and a slow multi-week view is not a same-day signal.</p>
+          <p className="small-note">Records are past results on today's list of names, before costs, and are not a forecast. A name with few past trades tells you little; the two boxes above count far more. Not investment advice.</p>
         </>
       )}
     </div>
-  );
-}
-
-function GroupRows({ g, folded, toggle, total, render }: { g: { key: string; rows: PRow[] }; folded: boolean; toggle: () => void; total: number; render: (r: PRow) => React.ReactNode }) {
-  return (
-    <>
-      {g.key && (
-        <tr className="pgroup-row" onClick={toggle}>
-          <td colSpan={13}>
-            <b>{g.key}</b> {g.rows.length} {g.rows.length === 1 ? 'stock' : 'stocks'} ({Math.round((g.rows.length / Math.max(1, total)) * 100)}% of shown) — {TIMING_NOTE[g.key]} <span className="muted">{folded ? '(folded)' : ''}</span>
-          </td>
-        </tr>
-      )}
-      {!folded && g.rows.map((r) => render(r))}
-    </>
   );
 }

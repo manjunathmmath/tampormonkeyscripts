@@ -5,7 +5,6 @@ import { Icon } from './Icon';
 const INFO: Record<string, string> = {
   'range scoreboard': 'Adds up every score group (9:15, advance/decline, futures, OI/OBV, max pain, IV skew, components). The verdict follows the total; confidence counts each group only up to its own scale. A one-sided warning means one group is most of the score.',
   '9:15 breakout': 'Where each name\'s first 5-minute candle closed against its own levels: AST and ASO above the open, BSO and BST below, B/W in between. Click a name to open it.',
-  'position size': 'How many futures lots, shares or option lots keep the loss at your stop inside the most you will lose on one trade. Arithmetic only: margin, slippage and gaps are left out.',
   'option ticket': 'The Probable trade turned into options: what each choice costs, what it is estimated to lose at the stop and make at the targets, and how many lots fit your risk budget. Estimates, not orders.',
   'chart view': 'The outlined chart is the selected one: the board loads names into it and the inspector reads it. Levels, walls and plans are where several sources agree; they are not a forecast, and nothing here places an order.',
   '9:15 board': 'Every name grouped by where its first candle closed. Click one to load it into the selected chart.',

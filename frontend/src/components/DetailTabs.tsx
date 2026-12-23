@@ -38,7 +38,7 @@ export function OiTab({ name }: { name: string }) {
         <button type="button" className={movie ? '' : 'on'} onClick={() => setMovie(false)}>Bars</button>
         <button type="button" className={movie ? 'on' : ''} onClick={() => setMovie(true)}>OI movie</button>
       </div>
-      {movie ? <OiMoviePanel key={name} name={name} compact /> : oi ? <><p className="small-note muted">Expiry {oi.expiry}</p><div className="dt-scroll"><OiObvBars rows={oi.rows} half={60} /></div></> : <Loading what="the option chain" err={err} />}
+      {movie ? <OiMoviePanel key={name} name={name} compact /> : oi ? <><p className="small-note muted">Expiry {oi.expiry}</p><div className="dt-scroll"><OiObvBars rows={oi.rows} walls={oi.walls} half={60} /></div></> : <Loading what="the option chain" err={err} />}
     </>
   );
 }

@@ -75,90 +75,11 @@ function TicketTable({ name, plan }: { name: string; plan: NonNullable<Outlook['
   );
 }
 
-export function SizeCard({ name }: { name: string }) {
-  return <SizePanel key={name} name={name} />;
-}
-
 export function TicketPanel({ name }: { name: string }) {
   const { data: o, err } = useLive<Outlook>(`/outlook?${query(name)}`);
   return (
     <Card title="Option ticket">
       {!o ? <Loading what="the plan" err={err} /> : !o.plan ? <p className="muted">No plan for {name} right now, so there is nothing to price. {o.why}</p> : <TicketTable name={name} plan={o.plan} />}
-    </Card>
-  );
-}
-
-// ───────────────────────── position size ─────────────────────────
-
-export interface SizeInfo { name: string; kind: 'index' | 'stock' | 'commodity'; budget: number | null; capital: number | null; futures: { symbol: string; expiry: string; multiplier: number } | null }
-export interface Sized { units: number; risk: number; value: number }
-
-/** How many whole units (lots or shares) keep the loss at the stop inside the budget: per unit the loss is the stop distance times the multiplier. */
-export function sizeFor(budget: number, entry: number, stop: number, multiplier: number): Sized {
-  const per = Math.abs(entry - stop) * multiplier;
-  const units = per > 0 ? Math.floor(budget / per) : 0;
-  return { units, risk: units * per, value: units * multiplier * entry };
-}
-
-type PlanLike = { long: boolean; entryPx: number; stop: number; t1: { price: number } | null; t2: { price: number } | null };
-
-function SizePanel({ name }: { name: string }) {
-  const { data: o, err } = useLive<Outlook>(`/outlook?${query(name)}`);
-  const { data: s, err: serr } = useLive<SizeInfo>(`/insight/size?${query(name)}`, 600000);
-  // your own entry and stop, starting from the plan; applied when the box is left or Enter is pressed
-  const [own, setOwn] = useState<{ entry?: number; stop?: number }>({});
-  if (!s) return <Loading what="the contract" err={serr} />;
-  const plan = (o?.plan ?? null) as unknown as PlanLike | null;
-  const entry = own.entry ?? plan?.entryPx;
-  const stop = own.stop ?? plan?.stop;
-  const ready = entry != null && stop != null && entry !== stop;
-  const long = ready ? stop < entry : true;
-  const custom = own.entry != null || own.stop != null;
-  const target = (p?: { price: number } | null): { price: number } | null => (p && entry != null && (p.price - entry) * (long ? 1 : -1) > 0 ? p : null);
-  const used: PlanLike | null = ready ? { long, entryPx: entry, stop, t1: target(plan?.t1), t2: target(plan?.t2) } : null;
-  const box = (k: 'entry' | 'stop', label: string, v: number | undefined) => (
-    <label>{label}
-      <input key={`${name}-${k}-${v ?? ''}`} type="number" inputMode="decimal" step="any" defaultValue={v != null ? Math.round(v * 100) / 100 : ''}
-        onBlur={(e) => { const n = Number(e.target.value); if (n > 0 && (v == null || Math.abs(n - v) > 0.005)) setOwn((x) => ({ ...x, [k]: n })); }}
-        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-    </label>
-  );
-  const rows: { label: string; unit: string; z: Sized; note: string }[] = [];
-  if (used && s.budget) {
-    if (s.futures) rows.push({ label: `Futures (${s.futures.symbol})`, unit: 'lot', z: sizeFor(s.budget, used.entryPx, used.stop, s.futures.multiplier), note: `₹${nfi(s.futures.multiplier)} per 1.00 move per lot` });
-    if (s.kind === 'stock') rows.push({ label: 'Shares (cash)', unit: 'share', z: sizeFor(s.budget, used.entryPx, used.stop, 1), note: used.long ? 'delivery or intraday' : 'selling shares you do not own is intraday only' });
-  }
-  return (
-    <Card title="Position size">
-      <p className="small-note">{s.budget ? <>Most you will lose on one trade: <b className="num">₹{nfi(s.budget)}</b> (change it in <a href="#/settings">Settings</a>).</> : <>Set <b>Most I can lose on one trade</b> in <a href="#/settings">Settings</a>.</>}</p>
-      <div className="sz-in">
-        {box('entry', 'Entry', entry)}
-        {box('stop', 'Stop', stop)}
-        {custom && <button className="btn" onClick={() => setOwn({})}>Use the plan</button>}
-      </div>
-      {!ready && <p className="muted">{!o ? err ?? 'Loading the plan…' : `No plan for ${name} right now: type an entry and a stop.`}</p>}
-      {used && <p className="small-note"><b className={used.long ? 'up' : 'dn'}>{used.long ? 'LONG' : 'SHORT'}</b> {custom ? 'your levels' : 'the plan'}, stop <b className="num">{nf(Math.abs(used.entryPx - used.stop))}</b> points away.</p>}
-      {rows.length > 0 && (
-        <div className="tk-grid sz">
-          {rows.map((r) => (
-            <article key={r.label} className="otk">
-              <h4>{r.label}</h4>
-              <p className="sz-big num">{r.z.units ? <>{nfi(r.z.units)} <small>{r.unit}{r.z.units > 1 ? 's' : ''}</small></> : <small className="warn-note">not even 1 {r.unit} fits</small>}</p>
-              {r.z.units > 0 && (
-                <dl className="tk-nums num">
-                  <dt>Loss at the stop</dt><dd className="dn">−₹{nfi(r.z.risk)}</dd>
-                  <dt>If you get out twice as far</dt><dd className="dn">−₹{nfi(r.z.risk * 2)}</dd>
-                  <dt>Position value</dt><dd>₹{nfi(r.z.value)}</dd>
-                </dl>
-              )}
-              <p className="small-note">{r.note}</p>
-              {s.capital != null && r.z.value > s.capital && <p className="warn-note small-note">The position is {(r.z.value / s.capital).toFixed(1)} times your account capital: check the margin with your broker before relying on this size.</p>}
-            </article>
-          ))}
-        </div>
-      )}
-      {used && <><h4 className="sz-h">Options</h4><TicketTable key={`${used.entryPx}-${used.stop}`} name={name} plan={used as unknown as NonNullable<Outlook['plan']>} /></>}
-      <p className="small-note">The largest size that keeps the loss at the stop inside your limit, not a recommendation to trade that much. It leaves out margin, brokerage, slippage and gaps: price can jump past a stop, most of all overnight and around news.</p>
     </Card>
   );
 }
@@ -453,7 +374,7 @@ function MovesPanel({ name }: { name: string }) {
 
 // ───────────────────────── the window that holds them ─────────────────────────
 
-const TABS = [['size', 'Position size'], ['futures', 'Futures'], ['ticket', 'Option ticket'], ['movie', 'OI movie'], ['like', 'Days like today'], ['moves', 'What changed']] as const;
+const TABS = [['futures', 'Futures'], ['ticket', 'Option ticket'], ['movie', 'OI movie'], ['like', 'Days like today'], ['moves', 'What changed']] as const;
 export type InsightTab = (typeof TABS)[number][0];
 
 export function InsightModal({ name, start, onClose }: { name: string; start?: InsightTab; onClose: () => void }) {
@@ -469,7 +390,6 @@ export function InsightModal({ name, start, onClose }: { name: string; start?: I
         <header><h2>{name}</h2><IconButton icon="close" label="Close (Esc)" onClick={onClose} /></header>
         <div className="chips" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`chip sm ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
         <div className="ins-body">
-          {tab === 'size' && <SizePanel name={name} />}
           {tab === 'futures' && <FutFlow name={name} />}
           {tab === 'ticket' && <TicketPanel name={name} />}
           {tab === 'movie' && <OiMoviePanel name={name} />}

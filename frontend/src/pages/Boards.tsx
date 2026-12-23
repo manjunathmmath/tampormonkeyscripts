@@ -1,3 +1,4 @@
+import { leanWord } from '../lib/leanWord';
 import { Fragment, useState } from 'react';
 import { asOfQuery, nf, signed, tone, tradingDayNow } from '../lib/format';
 import { Card, Loading, useLive } from './DashboardPanels';
@@ -120,7 +121,7 @@ function ConsensusTab({ rows }: { rows: ConsRow[] }) {
         const list = rows.filter((r) => r.outcome === g);
         return (
           <section key={g} className="bg-group">
-            <h4 className={t}>{g} <small>{list.length}</small></h4>
+            <h4 className={t}>{leanWord(g)} <small>{list.length}</small></h4>
             {list.length === 0 ? <p className="muted">None.</p> : (
               <div className="chip-cloud">
                 {list.map((r) => <a key={r.name} className={`cc ${t}`} href={`#/instrument/${encodeURIComponent(r.name)}`} title={`${r.agree} of ${r.voting} signal groups agree${r.thin ? ' (thin)' : ''}`}>{r.name} <b className="num">{signed(r.net, 2)}</b></a>)}

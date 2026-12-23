@@ -73,6 +73,21 @@ function Factors({ r }: { r: Reading }) {
 interface Heat { rows: { name: string; ltp: number; prev: number | null }[] }
 
 /** One instrument: how it leans today and over recent weeks, with every fact behind it. */
+interface Next { asOf: string; like: string; n: number; up: number; down: number; low: number; high: number; usualUp: number; usualN: number; move: number; lean: 'up' | 'down' | 'none' }
+
+/** how often the next day closed higher after days like this one; renders nothing until there is something to say */
+function NextDayLine({ name }: { name: string }) {
+  const x = useLive<Partial<Next>>(`/insight/nextday?name=${encodeURIComponent(name)}&day=${dayFor(name)}`, 900000).data;
+  if (!x || x.n == null || !x.lean) return null;
+  return (
+    <p className={`sn-next ${x.lean === 'up' ? 'up' : x.lean === 'down' ? 'dn' : ''}`}
+      title={`Days after which ${x.like}. Counted from ${x.usualN} days of daily prices up to ${x.asOf} (today's price so far, if the market is open). The true share is likely between ${x.low}% and ${x.high}%; all days closed up ${x.usualUp}% of the time. Price only: no OI, futures or news. A past frequency, not a forecast.`}>
+      <b>Next day: up {x.up}% · down {x.down}%</b>
+      <span>{x.n} similar days · {x.lean === 'none' ? 'no clear lean' : `leans ${x.lean} more than usual`} · usual move ±{x.move}%</span>
+    </p>
+  );
+}
+
 function Card({ name, breadth, niftyPct, open, onRead }: { name: string; breadth?: { up: number; down: number } | null; niftyPct?: number | null; open?: boolean; onRead?: (name: string, now: Reading) => void }) {
   const { data, err } = useData(name);
   const cons = useLive<ConsensusResult>(`/consensus?${q(name)}`, 180000).data;
@@ -113,6 +128,7 @@ function Card({ name, breadth, niftyPct, open, onRead }: { name: string; breadth
         <Side title="Days to weeks" r={data ? days : none} />
       </div>
       <p className="sn-sum">{!data && err ? `Price data could not be read: ${err}` : loading ? 'Reading…' : summary(now, days)}</p>
+      {!MCX.includes(name) && <NextDayLine name={name} />}
       <ul className="sn-notes">{!loading && seen.map((x) => <li key={x.text} className={x.kind}>{x.text}</li>)}</ul>
       {data && data.line.length > 1 && <Sparkline values={data.line} base={data.prevClose ?? undefined} tone={change == null || change >= 0 ? 'up' : 'dn'} height={34} />}
       <button type="button" className="link-btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? '▾ Hide' : '▸ Show'} the reasons</button>

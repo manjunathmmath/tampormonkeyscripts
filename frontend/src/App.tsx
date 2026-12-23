@@ -21,6 +21,7 @@ import { OiObv } from './pages/OiObv';
 import { Watchlist } from './pages/Watchlist';
 import { System } from './pages/System';
 import { Help } from './pages/Help';
+import { Tour } from './components/Tour';
 import { Learn } from './pages/Learn';
 import { Engine } from './pages/Engine';
 import { Expiries } from './pages/Expiries';
@@ -33,8 +34,7 @@ import { Radar } from './pages/Radar';
 import { PlanBoard } from './pages/PlanBoard';
 import { Timeline } from './pages/Timeline';
 import { Desk } from './pages/Desk';
-import { Indices } from './pages/Indices';
-import { Today } from './pages/Today';
+import { Swing } from './pages/Swing';
 import { Scorecard } from './pages/Scorecard';
 import { Recorder } from './pages/Recorder';
 import { Sentiment } from './pages/Sentiment';
@@ -46,7 +46,7 @@ import { AlertBanner } from './components/AlertBanner';
 import { RulesReminder } from './components/RulesReminder';
 import { ProgressStrip } from './components/ProgressStrip';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { usePoll, useOnline, useRoute, useTheme } from './lib/hooks';
+import { usePoll, useOnline, useRoute, useTheme, useDensity } from './lib/hooks';
 
 function Login({ onDone, error }: { onDone: () => void; error: string | null }) {
   const [v, setV] = useState('');
@@ -82,30 +82,29 @@ function Login({ onDone, error }: { onDone: () => void; error: string | null }) 
 }
 
 /** `main` items stay in the phone's bottom bar; the others live in the More sheet (all of them show in the side rail on wide screens) */
-const KNOWN = ['today', 'desk', 'indices', 'mcxdesk', 'recorder', 'scorecard', 'dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'journal', 'radar', 'buildup', 'planboard', 'timeline', 'sentiment'];
+const KNOWN = ['swing', 'desk', 'recorder', 'scorecard', 'dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'journal', 'radar', 'buildup', 'planboard', 'timeline', 'sentiment'];
 const NAV = [
   // what you trade from, in the order you reach for it
-  { page: 'today', label: 'Today', short: 'Today', icon: 'dashboard', main: true, group: 'Trade' },
-  { page: 'desk', label: 'Terminal', short: 'Terminal', icon: 'panel', main: true, group: 'Trade' },
-  { page: 'indices', label: 'Indices', short: 'Indices', icon: 'cards', main: true, group: 'Trade' },
-  { page: 'mcxdesk', label: 'MCX desk', short: 'MCX desk', icon: 'cards', main: false, group: 'Trade' },
   { page: 'chart', label: 'Chart View', short: 'Charts', icon: 'chart', main: true, group: 'Trade' },
-  { page: 'planboard', label: 'Plan board', short: 'Plans', icon: 'cards', main: true, group: 'Trade' },
-  { page: 'dashboard', label: 'Dashboard', icon: 'dashboard', main: false, group: 'Trade' },
-  { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'star', main: false, group: 'Trade' },
-  { page: 'journal', label: 'Journal', short: 'Journal', icon: 'journal', main: false, group: 'Trade' },
-  { page: 'positions', label: 'Positions', short: 'Positions', icon: 'wallet', main: false, group: 'Trade' },
-  { page: 'strikes', label: 'Trade', icon: 'options', main: false, group: 'Trade' },
+  { page: 'desk', label: 'Terminal', short: 'Terminal', icon: 'panel', main: true, group: 'Trade' },
+  { page: 'planboard', label: 'Plan board', short: 'Plans', icon: 'map', main: true, group: 'Trade' },
+  { page: 'strikes', label: 'Options', icon: 'options', main: false, group: 'Trade' },
+  // what is yours
+  { page: 'positions', label: 'Positions', short: 'Positions', icon: 'wallet', main: false, group: 'My book' },
+  { page: 'journal', label: 'Journal', short: 'Journal', icon: 'journal', main: false, group: 'My book' },
+  { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'star', main: false, group: 'My book' },
   // looking around
-  { page: 'sentiment', label: 'Sentiment', short: 'Mood', icon: 'gauge', main: false, group: 'Market' },
+  { page: 'dashboard', label: 'Dashboard', icon: 'dashboard', main: false, group: 'Market' },
   { page: 'news', label: 'News & events', short: 'News', icon: 'bell', main: false, group: 'Market' },
+  { page: 'sentiment', label: 'Sentiment', short: 'Mood', icon: 'gauge', main: false, group: 'Market' },
   { page: 'heatmap', label: 'Heatmap', icon: 'grid', main: false, group: 'Market' },
   { page: 'scanner', label: '9:15 Scanner', icon: 'scanner', main: false, group: 'Market' },
-  { page: 'positional', label: 'Positional', icon: 'trend', main: false, group: 'Market' },
-  { page: 'buildup', label: 'Futures build-up', short: 'Build-up', icon: 'chart', main: false, group: 'Market' },
+  { page: 'swing', label: 'Swing trades', short: 'Swing', icon: 'trend', main: false, group: 'Market' },
+  { page: 'positional', label: 'Positional', icon: 'mountain', main: false, group: 'Market' },
+  { page: 'buildup', label: 'Futures build-up', short: 'Build-up', icon: 'stack', main: false, group: 'Market' },
   { page: 'boards', label: 'Boards', icon: 'layers', main: false, group: 'Market' },
-  { page: 'oiobv', label: 'OI / OBV', icon: 'options', main: false, group: 'Market' },
-  { page: 'commodities', label: 'Commodities', short: 'MCX', icon: 'commodity', main: false, group: 'Market' },
+  { page: 'oiobv', label: 'OI / OBV', icon: 'mirror', main: false, group: 'Market' },
+  { page: 'commodities', label: 'Commodities', short: 'MCX', icon: 'drum', main: false, group: 'Market' },
   { page: 'shorts', label: 'Trade Shorts', short: 'Shorts', icon: 'cards', main: false, group: 'Market' },
   // after the trade, and learning
   { page: 'timeline', label: 'Timeline', short: 'Timeline', icon: 'clock', main: false, group: 'Review' },
@@ -116,8 +115,8 @@ const NAV = [
   { page: 'settings', label: 'Settings', icon: 'sliders', main: false, group: 'Setup' },
   { page: 'data', label: 'Data', icon: 'database', main: false, group: 'Setup' },
   { page: 'expiries', label: 'Expiries', icon: 'calendar', main: false, group: 'Setup' },
-  { page: 'scorecard', label: 'Scorecard', icon: 'chart', main: false, group: 'Trade' },
-  { page: 'recorder', label: 'Recorder', icon: 'database', main: false, group: 'Setup' },
+  { page: 'scorecard', label: 'Scorecard', icon: 'check', main: false, group: 'Setup' },
+  { page: 'recorder', label: 'Recorder', icon: 'record', main: false, group: 'Setup' },
   { page: 'system', label: 'System', icon: 'system', main: false, group: 'Setup' },
   { page: 'engine', label: 'Data engine', short: 'Engine', icon: 'activity', main: false, group: 'Setup' },
 ] as const;
@@ -129,6 +128,7 @@ export function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const { page, arg, go } = useRoute();
   const [theme, setTheme, effective] = useTheme();
+  const [density, flipDensity] = useDensity();
   // the checklist now lives inside Trade Focus
   useEffect(() => {
     if (page === 'checklist') go('focus');
@@ -137,7 +137,7 @@ export function App() {
   // menu sections folded by the person (wide screens); the section of the open screen always shows
   const [folded, setFolded] = useState<string[]>(() => {
     try {
-      const v = JSON.parse(localStorage.getItem('groot.navFold') ?? '[]') as unknown;
+      const v = JSON.parse(localStorage.getItem('groot.navFold') ?? '["Market","Review","Setup"]') as unknown;
       return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
     } catch {
       return [];
@@ -251,6 +251,9 @@ export function App() {
           <button className="icon-btn desk-only" onClick={cycle} aria-label={`Theme: ${theme}. Change theme`} title={`Theme: ${theme}`}>
             <Icon name={theme === 'system' ? 'auto' : effective === 'dark' ? 'moon' : 'sun'} size={18} />
           </button>
+          <button className="icon-btn desk-only" onClick={flipDensity} aria-label={`Density: ${density}. Change density`} title={`Density: ${density} (tap to switch to ${density === 'compact' ? 'comfortable' : 'compact'})`}>
+            <Icon name={density === 'compact' ? 'grid' : 'cards'} size={18} />
+          </button>
           <button className="icon-btn desk-only" onClick={() => { setSecret(''); setAuthed(false); }} aria-label="Sign out" title="Sign out">
             <Icon name="logout" size={18} />
           </button>
@@ -294,6 +297,7 @@ export function App() {
         document.body,
       )}
 
+      <Tour go={(p) => go(p)} />
       <main className="main" id="main">
         <ProgressStrip />
         {health && health.kite.token !== 'valid' && (
@@ -307,7 +311,7 @@ export function App() {
           </p>
         )}
         {ready && <ErrorBoundary resetKey={page}>
-          {page === 'today' && <Today />}
+          {page === 'swing' && <Swing go={(name) => go(`chart/${encodeURIComponent(name)}`)} />}
           {page === 'dashboard' && <Dashboard />}
           {page === 'focus' && <Focus />}
           {page === 'strikes' && <Strikes />}
@@ -316,7 +320,7 @@ export function App() {
           {page === 'commodities' && <Commodities />}
           {page === 'scanner' && <Scanner go={go} />}
           {page === 'positional' && <Positional go={go} />}
-          {(page === 'chart' || page === 'options') && <ChartView name={chartArg[0] ?? null} day={chartArg[1] ?? null} go={go} dark={effective === 'dark'} />}
+          {(page === 'chart' || page === 'options' || !KNOWN.includes(page)) && <ChartView name={chartArg[0] ?? null} day={chartArg[1] ?? null} go={go} dark={effective === 'dark'} />}
           {page === 'settings' && <Settings />}
           {page === 'system' && <System go={go} />}
           {page === 'data' && <Data />}
@@ -331,10 +335,8 @@ export function App() {
           {page === 'journal' && <Journal />}
           {page === 'radar' && <Radar go={go} />}
           {page === 'planboard' && <PlanBoard />}
-          {page === 'indices' && <Indices go={go} dark={effective === 'dark'} />}
           {page === 'scorecard' && <Scorecard />}
           {page === 'recorder' && <Recorder />}
-          {page === 'mcxdesk' && <Indices go={go} dark={effective === 'dark'} commodities />}
           {page === 'desk' && <Desk name={arg ? decodeURIComponent(arg) : null} go={go} dark={effective === 'dark'} />}
           {page === 'sentiment' && <Sentiment name={arg ? decodeURIComponent(arg) : null} go={go} />}
           {page === 'timeline' && <Timeline name={arg ? decodeURIComponent(arg) : null} go={go} />}
@@ -342,7 +344,6 @@ export function App() {
           {page === 'news' && <News />}
           {page === 'shorts' && <TradeShorts />}
           {page === 'watchlist' && <Watchlist go={go} />}
-          {!KNOWN.includes(page) && <Today />}
         </ErrorBoundary>}
         <StatusBar />
       </main>

@@ -1,3 +1,4 @@
+import { leanWord } from '../lib/leanWord';
 import { SideStrength } from '../components/SideStrength';
 import { useState, type ReactNode } from 'react';
 import { NextEvent } from './News';
@@ -14,7 +15,7 @@ import { PositionalCard } from './PositionalCard';
 import { ScoreHero, FuturesStrip, FuturesAccuracy, BreadthCard } from './Overview';
 import { PriceActionGrid } from './PriceAction';
 import { IndexSummary } from './IndexSummary';
-import { WtcCards } from './BoardCards';
+import { TrendProbCard, WtcCards } from './BoardCards';
 import { TradeNowCard, PillarsCard, TopTradesCard, ScoreDetailCard } from './TradePanel';
 import { BreakoutStrip, FuturesCard, LevelDecisionCard } from './DecisionCards';
 import { FinalVerdictCard, LiveContextCard, PredictCard, OutlookCard, OutlookGroup, SignalsCard, SupportResistanceCard, MacroCard, WeightedCard, SqueezeCard, CurveCard, OrderFlowCard } from './DashboardPanels';
@@ -70,7 +71,7 @@ function SummaryPanel({ c }: { c: Cons }) {
   return (
     <Panel title="Summary" sub={c.score.zone ? `9:15 zone ${c.score.zone}` : undefined}>
       <div className="sum">
-        <span className={`call big ${t}`}>{call}</span>
+        <span className={`call big ${t}`}>{leanWord(call)}</span>
         {px && (
           <span className="num sum-px">
             {nf(px.ltp)} <small className={tone(Number(px.change))}>{signed(Number(px.change))}%</small>
@@ -369,7 +370,7 @@ function DashboardDetails() {
       <div id="dash-breadth" className="pb-row two dd"><BreadthCard /><BreakoutStrip /></div>
       <FuturesStrip />
       <h3 className="pb-h">The indices</h3>
-      <div id="dash-indices" className="dash-stack"><IndexSummary /><PriceActionGrid /></div>
+      <div id="dash-indices" className="dash-stack"><IndexSummary /><TrendProbCard /><PriceActionGrid /></div>
       <Fold id="dash-lean" title="Lean and drivers">
         <p className="small-note">Sentiment, including Fear &amp; Greed, is now on the <a href="#/sentiment">Sentiment</a> page.</p>
         <MacroCard />

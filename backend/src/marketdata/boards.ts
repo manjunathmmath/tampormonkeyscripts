@@ -5,7 +5,7 @@ import type { SignalView } from './signals.js';
 import type { ScoreResult } from './score.js';
 import type { VerdictResult } from './verdict.js';
 import type { SqueezeRead } from './squeeze.js';
-import { trendProb, weightedTrend, type WtcRow } from '../engine/trendProb.js';
+import { trendProb, weightedTrend, type TrendProbIn, type WtcRow } from '../engine/trendProb.js';
 
 type Req = { name: string; day: string; asOf?: string };
 
@@ -116,11 +116,20 @@ export class BoardService {
       }),
     ]);
     // trend probability of the three indices
-    const trend = await this.pool(INDICES, 3, async (name) => {
+    const trendIn = await this.pool(INDICES, 3, async (name) => {
       const [sc, vd] = await Promise.all([this.d.score.load(R(name)), this.d.verdict.load(R(name)).catch(() => null)]);
-      const t = trendProb({ zone: sc.zone, futuresScore: sc.futures?.dir ?? 0, futuresLabel: sc.futures?.remark?.replace(/_/g, ' '), oiScore: sc.score.oi_obv, scoreTotal: sc.score.total, vix: vd?.inputs.indiaVix ?? 0, vixLabel: 'India VIX' });
-      return { name, ...t };
+      return { name, i: { zone: sc.zone, futuresScore: sc.futures?.dir ?? 0, futuresLabel: sc.futures?.remark?.replace(/_/g, ' '), oiScore: sc.score.oi_obv, scoreTotal: sc.score.total, vix: vd?.inputs.indiaVix ?? 0, vixLabel: 'India VIX' } as TrendProbIn };
     });
+    const trend: Array<{ name: string } & ReturnType<typeof trendProb>> = trendIn.map((x) => ({ name: x.name, ...trendProb(x.i) }));
+    // the market as a whole: the three indices averaged (zone = the majority of ASO / BSO closes), as the old market-wide gauge did
+    if (trendIn.length > 1) {
+      const n = trendIn.length;
+      const avg = (f: (i: TrendProbIn) => number): number => trendIn.reduce((a, x) => a + f(x.i), 0) / n;
+      const aso = trendIn.filter((x) => x.i.zone === 'ASO').length;
+      const bso = trendIn.filter((x) => x.i.zone === 'BSO').length;
+      const all = trendProb({ zone: aso > bso ? 'ASO' : bso > aso ? 'BSO' : null, futuresScore: avg((i) => i.futuresScore), futuresLabel: 'average of the indices', oiScore: avg((i) => i.oiScore), scoreTotal: avg((i) => i.scoreTotal), vix: Math.max(...trendIn.map((x) => x.i.vix)), vixLabel: 'India VIX' });
+      trend.push({ name: 'All indices', ...all });
+    }
     // weighted trend confirmation of NIFTY 50 and NIFTY BANK
     const wtc = (
       await Promise.all(

@@ -21,9 +21,9 @@ function holding(side: 'long' | 'short', n: number): { tone: string; text: strin
 }
 
 /** NIFTY 50, BANK NIFTY and SENSEX read together: enter when all agree, leave on your stop, target, or two of three against. */
-export function IndexSync({ compact = false }: { compact?: boolean }) {
+export function IndexSync({ compact = false, expanded = false }: { compact?: boolean; expanded?: boolean }) {
   const { data: v, err, at, changedAt } = useLive<View>('/insight/indexsync', 60000);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(expanded);
   const word = (d: number): string => (d > 0 ? 'LONG' : d < 0 ? 'SHORT' : 'WAIT');
   const agreeing = v ? Math.max(v.states.filter((s) => s.dir > 0).length, v.states.filter((s) => s.dir < 0).length) : 0;
   const lean = v ? (v.states.filter((s) => s.dir > 0).length >= v.states.filter((s) => s.dir < 0).length ? 1 : -1) : 0;

@@ -5,6 +5,7 @@ import { OiObvBars } from '../components/OiObvBars';
 import { anyMarketOpen, getSnapshot, nf } from '../lib/format';
 import { useRefresh } from '../lib/refresh';
 import { Card, Loading, q, useLive } from './DashboardPanels';
+import { OiOverview } from './OiOverview';
 
 const KEY = 'groot.oiobv.sel';
 const MAX = 12;
@@ -35,7 +36,7 @@ function OiCard({ name, strikes, onRemove }: { name: string; strikes: number; on
         <Loading what={`${name}'s option chain`} err={err} />
       ) : (
         <>
-          <OiObvBars rows={o.rows} />
+          <OiObvBars rows={o.rows} walls={o.walls} />
           <p className="small-note">
             Calls red, puts green; solid = built up, faded = reduced. The shaded strike is the at-the-money one.
             {o.walls.resistance[0] ? ` Call wall ${o.walls.resistance[0].strike}.` : ''}
@@ -50,6 +51,19 @@ function OiCard({ name, strikes, onRemove }: { name: string; strikes: number; on
 
 /** OI / OBV: the strike-by-strike OI change and OBV flow of every instrument you tick, side by side. */
 export function OiObv() {
+  const [view, setView] = useState<'all' | 'pick'>('all');
+  return (
+    <div className="page">
+      <div className="chips" role="tablist" aria-label="View">
+        <button role="tab" aria-selected={view === 'all'} className={`chip${view === 'all' ? ' on' : ''}`} onClick={() => setView('all')}>Overview</button>
+        <button role="tab" aria-selected={view === 'pick'} className={`chip${view === 'pick' ? ' on' : ''}`} onClick={() => setView('pick')}>Pick instruments</button>
+      </div>
+      {view === 'all' ? <OiOverview /> : <OiPick />}
+    </div>
+  );
+}
+
+function OiPick() {
   const [sel, setSel] = useState<string[]>(readSel);
   const [strikes, setStrikes] = useState(5);
   const [filter, setFilter] = useState('');
@@ -108,7 +122,7 @@ export function OiObv() {
   };
   const needle = filter.trim().toLowerCase();
   return (
-    <div className="page">
+    <>
       <header className="page-head">
         <div>
           <h1>OI / OBV</h1>
@@ -164,6 +178,6 @@ export function OiObv() {
           {sel.map((n) => <OiCard key={`${n}${strikes}`} name={n} strikes={strikes} onRemove={() => toggle(n)} />)}
         </div>
       )}
-    </div>
+    </>
   );
 }

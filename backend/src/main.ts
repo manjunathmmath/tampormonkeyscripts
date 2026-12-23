@@ -1,3 +1,4 @@
+import { SwingService } from './marketdata/swing.js';
 import type { Candle } from './kite/client.js';
 import { loadConfig } from './config/index.js';
 import { createLogger } from './logger.js';
@@ -10,6 +11,8 @@ import { buildApp } from './api/app.js';
 import { InsightService } from './marketdata/insights.js';
 import { DailyViewService } from './marketdata/dailyView.js';
 import { EntryOddsService } from './marketdata/entryOdds.js';
+import { PlanHealthService } from './marketdata/planHealth.js';
+import { TradeNowService } from './marketdata/tradeNow.js';
 import { PlanScreenService } from './marketdata/planScreen.js';
 import { IndexSyncService } from './marketdata/indexSync.js';
 import { TimelineService } from './marketdata/timeline.js';
@@ -476,6 +479,7 @@ async function main(): Promise<void> {
     expiryPref: (n, mcx) => (mcx ? undefined : settings.expiry(n === 'NIFTY' ? 'nifty_expiry_date' : n === 'BANKNIFTY' ? 'banknifty_expiry_date' : n === 'SENSEX' ? 'sensex_expiry_date' : 'fo_stocks_expiry_date')),
   });
   const alertSvc = new AlertService({
+    store,
     squeeze: squeezeSvc,
     today: () => new Date(Date.now() + 19800000).toISOString().slice(0, 10),
     outlookOn: () => settings.bool('outlook_alert'),
@@ -493,6 +497,37 @@ async function main(): Promise<void> {
       await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: chat, text: telegramHtml(/^\p{Extended_Pictographic}/u.test(text) ? text : `${/SHORT COVERING|LONG UNWINDING/.test(text) ? '⚠️ ' : '🎯 '}${text}`), parse_mode: 'HTML' }) });
     },
   });
+  // is each plan still behaving? warnings go through the normal alert list
+  const planHealthSvc = new PlanHealthService({
+    names: () => [
+      ...['NIFTY 50', 'NIFTY BANK', 'SENSEX'].map((name) => ({ name, mcx: false })),
+      ...['GOLDM', 'SILVERM', 'CRUDEOILM'].filter((n) => isCommodity(book, n)).map((name) => ({ name, mcx: true })),
+    ],
+    plan: async (name, day) => (await outlookSvc.plan({ name, day })) as never,
+    lean: async (name, day) => { const c = await consensusSvc.load({ name, day }); return /LONG/.test(c.outcome) ? 1 : /SHORT/.test(c.outcome) ? -1 : 0; },
+    futures: async (name, day) => (await futures.load({ name, day })).dir ?? 0,
+    candles: async (name, day) => {
+      // a commodity's candles are its futures contract's
+      const token = isCommodity(book, name) ? (await commodity.levels({ name, day })).token : universe[name];
+      return token ? history.candles({ token, interval: '5minute', from: day, to: day }) : [];
+    },
+    store,
+    levels: async (name, day) => (await outlookSvc.levels({ name, day }))?.zones.map((z) => z.price) ?? [],
+    raise: (x) => void alertSvc.push(x),
+  });
+  setInterval(() => void (tokens.validToken() && book ? planHealthSvc.tick() : Promise.resolve()).catch((e: Error) => log.warn({ err: { message: e.message } }, 'plan health failed')), 30_000).unref();
+  // one instruction per index on the chart, with every call it gives written down
+  const tradeNowSvc = new TradeNowService({
+    plan: async (name, day) => (await outlookSvc.plan({ name, day })) as never,
+    lean: async (name, day) => { const c = await consensusSvc.load({ name, day }); return /LONG/.test(c.outcome) ? 1 : /SHORT/.test(c.outcome) ? -1 : 0; },
+    futures: async (name, day) => (await futures.load({ name, day })).dir ?? 0,
+    candles: async (name, day) => (universe[name] ? history.candles({ token: universe[name]!, interval: '5minute', from: day, to: day }) : []),
+    // a day pinned in Settings is a replay: nothing is recorded then
+    open: () => sessionSvc.nseTicking() && ((settings.get('current_day_date') as string) || sessionSvc.nseDay()) === new Date(Date.now() + 19800000).toISOString().slice(0, 10),
+    store,
+    raise: (x) => void alertSvc.push(x),
+  });
+  setInterval(() => void (tokens.validToken() && book ? tradeNowSvc.tick() : Promise.resolve()).catch((e: Error) => log.warn({ err: { message: e.message } }, 'trade now failed')), 30_000).unref();
   // ── your own price levels, checked against the live feed ──
   const priceAlerts = new PriceAlertService({
     store,
@@ -777,6 +812,25 @@ async function main(): Promise<void> {
         return t ? [...Object.keys(t['NIFTY 50']), ...Object.keys(t['NIFTY BANK'])] : [];
       },
     });
+  // swing trades: its own scan of the F&O stocks, run by itself once a day, apart from the screener you drive by hand
+  const swingNames = (): string[] => (book ? foStockSymbols(book).filter((n) => universe[n]) : []);
+  const swingSvc = new SwingService({
+    scanner: new PositionalService({ store, key: 'swing-scan', book: () => book, tokens: () => universe, history }),
+    names: swingNames,
+    holidays: () => holidays(),
+    ready: () => !!book && !!tokens.validToken(),
+    money: () => {
+      const capital = settings.num('margin') ?? 100000;
+      const fixed = settings.num('max_loss_per_trade') ?? 0;
+      return { capital, riskAmount: fixed > 0 ? fixed : Math.round((capital * (settings.num('risk_pct_per_trade') ?? 1)) / 100) };
+    },
+    lotSize: (name) => { const today = new Date(Date.now() + 19800000).toISOString().slice(0, 10); return book?.futures('NFO', name).find((f) => f.expiry >= today)?.lotSize ?? null; },
+    store,
+    announce: (title, text) => void alertSvc.push({ name: 'SWING', kind: 'PLAN', title, text }),
+  });
+  // a full scan is several hundred calls, so it waits behind the charts on screen
+  setInterval(() => void runBackground(async () => swingSvc.tick()).catch((e: Error) => log.warn({ err: { message: e.message } }, 'swing scan failed')), 5 * 60_000).unref();
+  setTimeout(() => void runBackground(async () => swingSvc.tick()).catch(() => undefined), 60_000).unref();
   const entryOddsSvc = new EntryOddsService({
     tokens: tokensAll,
     history,
@@ -883,12 +937,14 @@ async function main(): Promise<void> {
     return { wideStop: saved.on, since: saved.since };
   };
   const scorecardSvc = new ScorecardService({
-    recorder, history, tokens: tokensAll, rules: planRules,
+    recorder, history, tokens: tokensAll, rules: planRules, warnings: () => planHealthSvc.log(),
     now: () => { const t = new Date(Date.now() + 19800000).toISOString(); return { day: t.slice(0, 10), time: t.slice(11, 16) }; },
   });
   setInterval(() => void recorder.tick().catch((e: Error) => log.warn({ err: { message: e.message } }, 'recorder tick failed')), 20_000).unref();
   const app = buildApp({
     scorecard: scorecardSvc,
+    planHealth: planHealthSvc,
+    tradeNow: tradeNowSvc,
     recorderMcx,
     indexOdds: indexOddsSvc,
     futFlow: futFlowSvc,
@@ -928,6 +984,7 @@ async function main(): Promise<void> {
     progress,
     orderFlow,
     positional: positionalSvc,
+    swing: swingSvc,
     curve: curveSvc,
     squeeze: squeezeSvc,
     weightedOi: new WeightedOiService({ progress, oi, top10: () => indexWeights.get()?.top10 }),

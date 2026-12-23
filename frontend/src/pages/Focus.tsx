@@ -17,7 +17,7 @@ const WORD: Record<Tone, string> = { good: 'Green', warn: 'Amber', bad: 'Red', n
 
 /** Trade Focus: five gates for one name. Each is a traffic light and one sentence; click a row for the evidence. A green gate is not a trade instruction. */
 /** The five gates and the verdict hero of one name: used by the Focus page and by the Chart View inspector. */
-export function FocusBody({ name }: { name: string }) {
+export function FocusBody({ name, gatesOnly = false }: { name: string; gatesOnly?: boolean }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const { data, err } = useLive<FocusRes>(`/focus?${q(name)}`, 60000);
   const sel = name;
@@ -27,7 +27,7 @@ export function FocusBody({ name }: { name: string }) {
       {!data && !err && <p className="muted state-note is-loading">Reading the gates for {sel}…</p>}
       {data && (
         <>
-          <section className={`focus-hero ${data.v.tone}`} aria-label="Verdict">
+          {!gatesOnly && <section className={`focus-hero ${data.v.tone}`} aria-label="Verdict">
             <div className="fh-call">
               <span className="fh-name">{data.name}{data.live ? '' : ' · not live'}</span>
               <span className="fh-word">{data.v.call}</span>
@@ -39,7 +39,7 @@ export function FocusBody({ name }: { name: string }) {
                 <span key={r.key} className={`fh-pill ${r.tone}`} title={r.line}><span className={`gdot ${r.tone}`} />{({ tradeable: 'Today', direction: 'Direction', entry: 'Entry', risk: 'Risk', exit: 'Exit' } as Record<string, string>)[r.key] ?? r.title}</span>
               ))}
             </div>
-          </section>
+          </section>}
           <Card title="The five gates" sub="Click a row for the evidence">
             <ul className="gates">
               {data.rows.map((r) => (

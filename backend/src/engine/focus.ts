@@ -168,7 +168,8 @@ export function buildFocus(i: FocusIn): FocusOut {
   } else if (vd && (vd.label === 'LONG' || vd.label === 'SHORT') && (vd.label === 'LONG') === dir > 0) {
     call = word;
     tone = dir > 0 ? 'good' : 'bad';
-    headline = `${word} — OI wall entry ${vd.trade ? `at ${vd.trade.entry}` : 'nearby'}`;
+    const away = vd.trade && ltp ? Math.abs(vd.trade.entry - ltp) : 0;
+    headline = `${word} — OI wall entry ${vd.trade ? `at ${vd.trade.entry}` : 'nearby'}${vd.trade && ltp && (away / ltp) * 100 > 0.15 ? `: wait for price to reach it (${Math.round(away).toLocaleString('en-IN')} pts away)` : ''}`;
   } else if (vdFlat) {
     const wn = loc ? `${Math.round(loc.strike).toLocaleString('en-IN')} ${dir > 0 ? 'put' : 'call'} wall` : '';
     call = 'WAIT';
@@ -347,14 +348,10 @@ function riskRow(i: FocusIn, dir: number, word: string, vd: FVerdict | null): Fo
     const so = size(other);
     r.detail.push(`The other reference, ${other.src}: stop ${fN(other.stop)}, ${fN(so.step)} pts (${so.pctp.toFixed(2)}%) from ${fN(other.entry)}${so.lots != null ? ` · ${so.lots >= 1 ? `${so.lots} lot${so.lots > 1 ? 's' : ''} fit` : 'not even 1 lot fits'}` : ''}.`);
   }
-  if ((!cap && !fixed) || !lot) {
-    r.tone = 'warn';
-    r.line = base + (!cap && !fixed ? '. Set Account capital in Settings to see the rupee risk.' : `. The lot size for ${i.name} is not known.`);
-    return r;
-  }
-  r.tone = sp.lots != null && sp.lots >= 1 ? 'good' : 'warn';
-  r.line = `${base} · risk budget ₹${fmt(budget)} (${fixed ? 'your most per trade' : `${pct}% of ₹${fmt(cap)}`}) · ${sp.lots != null && sp.lots >= 1 ? `${sp.lots} lot${sp.lots > 1 ? 's' : ''} fit` : 'not even 1 lot fits'} (futures-equivalent, ${i.risk.lot.src === 'mcx' ? `₹${lot} per 1.00 move per lot` : `lot ${lot}${i.risk.lot.src === 'options' ? ', from the option rows' : ''}`})`;
-  r.detail.push(`One lot loses about ₹${fmt(sp.perLot)} to that stop${i.risk.lot.src === 'mcx' ? " (the per-point value is assumed from the MCX contract size: check it against your broker's margin calculator)" : ''}. Arithmetic on your own Settings (the most per trade, or account capital and risk %), not sizing advice; margin and brokerage are not included.`);
+  // how much to risk is the user's call: the row states the stop and what a lot loses there, with no pass or fail
+  r.tone = 'good';
+  r.line = base + (lot ? ` · one lot loses about ₹${fmt(sp.perLot)} there` : '');
+  if (i.risk.lot.src === 'mcx') r.detail.push("The per-point value is assumed from the MCX contract size: check it against your broker's margin calculator.");
   void word;
   return r;
 }

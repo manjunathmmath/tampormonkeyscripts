@@ -10,12 +10,15 @@ interface Res { ok: boolean; why?: string; price15: number; costPoints: number |
 const px = (n: number): string => (Math.abs(n) < 1000 ? n.toLocaleString('en-IN', { maximumFractionDigits: 1 }) : nfi(Math.round(n)));
 
 /** Under the plan line: how many of the five checks pass now, and how often price reached the target before the stop over these distances in the past. */
-export function EntryCheck({ name, day, input }: { name: string; day: string; input: CheckIn }) {
+export function EntryCheck({ name, day, input, gate }: { name: string; day: string; input: CheckIn; gate: string | null }) {
   const [open, setOpen] = useState(false);
   // the market guard is an NSE thing: a commodity does not ask for it
   const guard = input.guard;
   const checks = entryChecks({ ...input, guard });
-  const verdict = entryVerdict({ ...input, guard });
+  const own = entryVerdict({ ...input, guard });
+  // the classic Focus gate leads: nothing here may say yes (or nearly) unless it shows an OI wall entry this way
+  const held = gate != null && (own.tone === 'up' || own.title === 'WAIT FOR THE TURN');
+  const verdict = held ? { tone: 'warn' as const, title: 'NO ENTRY', text: `The Focus gate does not allow it: ${gate}.` } : own;
   // the side panel shows this same answer
   useEffect(() => {
     setAnswer(name, { ...verdict, checks });
@@ -34,11 +37,12 @@ export function EntryCheck({ name, day, input }: { name: string; day: string; in
   const now = o?.rows.find((x) => x.label === 'Price now');
   const enough = !!o && o.days >= MIN_DAYS;
   const n = now && o && enough ? oddsNumbers(now.toT1, now.risk, now.reward, o.costPoints) : null;
-  const tone = r.word === 'READY' ? 'up' : r.word === 'ALMOST' ? 'warn' : 'flat';
+  const word = held ? 'WAIT' : r.word;
+  const tone = word === 'READY' ? 'up' : word === 'ALMOST' ? 'warn' : 'flat';
   return (
     <div className="ec">
       <button type="button" className="ec-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className={`ec-badge ${tone}`}>{r.passed} of {checks.length} · {r.word}</span>
+        <span className={`ec-badge ${tone}`}>{r.passed} of {checks.length} · {word}</span>
         <span className="ec-dots" aria-hidden="true">{checks.map((c) => <i key={c.label} className={c.ok ? 'on' : ''} title={c.label} />)}</span>
         {n ? <span className="num">T1 first <b>{n.win}%</b> of past cases · needs <b>{n.need}%</b></span> : <span className="muted">{input.t1 == null ? 'no target to count' : o ? (o.why ?? (enough ? 'no past figure at this price' : `not enough history (${o.days} days)`)) : err ? 'history not read' : 'counting…'}</span>}
         <span className="ec-more">{open ? '▾' : '▸'}</span>

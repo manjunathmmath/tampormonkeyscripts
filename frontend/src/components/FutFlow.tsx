@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Loading, useLive } from '../pages/DashboardPanels';
 import { asOfQuery, dayFor, nf, nfi, signed, tone } from '../lib/format';
+import type { FutData } from './FutBar';
 
 interface Point { t: string; price: number; oi: number | null; premium: number | null }
 interface Flow { name: string; day: string; symbol: string; expiry: string; prevOi: number | null; points: Point[] }
@@ -58,6 +59,64 @@ export function FutFlow({ name, compact = false }: { name: string; compact?: boo
       <Line label="Premium" values={f.points.map((p) => p.premium)} fmt={nf} at={at} base={0} />
       <input type="range" min={1} max={n - 1} value={at} onChange={(e) => setPick(Number(e.target.value))} aria-label="Time" />
       {!compact && <p className="small-note">The dashed line on open interest is yesterday's close; on premium it is zero. Change figures are from the first candle of the day. This contract only: near expiry, positions move to next month.</p>}
+    </div>
+  );
+}
+
+const pc = (a: number, b: number): number => (a ? ((b - a) / a) * 100 : 0);
+
+/** what a move in price together with a move in open interest means, in plain words */
+function build(dp: number, doi: number): { label: string; t: string; means: string } {
+  if (Math.abs(dp) < 0.1 || Math.abs(doi) < 0.5) return { label: 'No clear build-up', t: 'flat', means: 'Price and open interest have barely moved, so the futures are not showing new positions being built or closed.' };
+  if (doi > 0) return dp > 0
+    ? { label: 'Long build-up', t: 'up', means: 'Price is rising while open interest rises: new buyers are adding positions. It supports the move up.' }
+    : { label: 'Short build-up', t: 'dn', means: 'Price is falling while open interest rises: new sellers are adding positions. It supports the move down.' };
+  return dp > 0
+    ? { label: 'Short covering', t: 'up', means: 'Price is rising while open interest falls: sellers are closing their positions. The rise can fade once the covering is done.' }
+    : { label: 'Long unwinding', t: 'dn', means: 'Price is falling while open interest falls: buyers are leaving. A weak fall, not fresh selling.' };
+}
+
+const Tile = ({ k, v, t, note }: { k: string; v: string; t?: string; note: string }) => (
+  <div className="fr-t"><small>{k}</small><b className={`num ${t ?? ''}`}>{v}</b><span>{note}</span></div>
+);
+
+/** The futures read in words and numbers: what the positions are doing, then the labelled lines behind it. */
+export function FutRead({ name }: { name: string }) {
+  const { data: f, err } = useLive<Flow>(`/insight/futflow?name=${encodeURIComponent(name)}&day=${dayFor(name)}${asOfQuery()}`, 120000);
+  const fut = useLive<FutData>(`/futures?name=${encodeURIComponent(name)}&day=${dayFor(name)}${asOfQuery()}`, 120000).data;
+  if (!f) return <Loading what="the futures candles" err={err} />;
+  const p = f.points;
+  if (p.length < 2) return <p className="muted">Not enough futures candles for {name} yet.</p>;
+  const a = p[0]!;
+  const b = p[p.length - 1]!;
+  const w = p[Math.max(0, p.length - 7)]!;
+  const hasOi = a.oi != null && b.oi != null && !!a.oi;
+  const dp = pc(a.price, b.price);
+  const doi = hasOi ? pc(a.oi!, b.oi!) : 0;
+  const day = hasOi ? build(dp, doi) : null;
+  const dp30 = pc(w.price, b.price);
+  const doi30 = w.oi != null && b.oi != null && w.oi ? pc(w.oi, b.oi) : null;
+  const now30 = doi30 != null ? build(dp30, doi30) : null;
+  const hi = Math.max(...p.map((x) => x.price));
+  const lo = Math.min(...p.map((x) => x.price));
+  const posn = hi > lo ? ((b.price - lo) / (hi - lo)) * 100 : 50;
+  const vw = fut?.vwapPrice ? pc(fut.vwapPrice, b.price) : null;
+  const prem = b.premium;
+  const premChg = prem != null && a.premium != null ? prem - a.premium : null;
+  const vsPrev = b.oi != null && f.prevOi ? pc(f.prevOi, b.oi) : null;
+  return (
+    <div className="fr">
+      {day && <p className={`fr-head ${day.t}`}><b>{day.label}</b> since the first candle: {day.means.charAt(0).toLowerCase() + day.means.slice(1)}</p>}
+      <div className="fr-grid">
+        <Tile k="Price since the open" v={`${signed(dp, 2)}%`} t={tone(dp)} note={`${nf(a.price)} to ${nf(b.price)}`} />
+        <Tile k="Open interest since the open" v={hasOi ? `${signed(doi, 1)}%` : '—'} t={tone(doi)} note={hasOi ? `${signed(b.oi! - a.oi!, 0)} lots; rising means positions are being added` : 'not available'} />
+        <Tile k="Open interest vs yesterday" v={vsPrev != null ? `${signed(vsPrev, 1)}%` : '—'} t={vsPrev != null ? tone(vsPrev) : ''} note={f.prevOi ? `yesterday ${nfi(f.prevOi)} lots` : 'no previous close'} />
+        <Tile k="Last 30 minutes" v={now30 ? now30.label : '—'} t={now30?.t} note={now30 ? `price ${signed(dp30, 2)}%, open interest ${signed(doi30!, 1)}%` : 'not enough candles'} />
+        <Tile k="Price vs average (VWAP)" v={vw != null ? `${vw >= 0 ? 'above' : 'below'} ${Math.abs(vw).toFixed(2)}%` : '—'} t={vw != null ? tone(vw) : ''} note={vw != null ? 'above the day\'s average price: buyers in control; below: sellers' : 'not available'} />
+        <Tile k="Premium over spot" v={prem != null ? signed(prem, 2) : '—'} t={prem != null ? tone(prem) : ''} note={premChg != null ? `${signed(premChg, 2)} since the open; a rising premium means buyers are paying up` : 'not available'} />
+        <Tile k="Place in the day's range" v={`${Math.round(posn)}%`} note={`low ${nf(lo)} · high ${nf(hi)}; near 0% = at the low, near 100% = at the high`} />
+      </div>
+      <FutFlow name={name} compact />
     </div>
   );
 }

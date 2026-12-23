@@ -11,7 +11,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Groot" />
-    <title>Groot</title>
+    <title>Groot · market desk</title>
     <script>
       (function () {
         try {
@@ -23,7 +23,8 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="splash" role="status" aria-label="Loading Groot"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><b>Groot</b><i></i></div></div>
+    <style>.splash{min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:10px;color:#5b8cff;font-family:system-ui,sans-serif}.splash b{font-size:1.1rem;letter-spacing:.02em;color:#8b93a1;font-weight:700}.splash i{width:90px;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,#5b8cff,transparent);background-size:200% 100%;animation:sp 1.2s linear infinite}@keyframes sp{to{background-position:-200% 0}}@media (prefers-reduced-motion:reduce){.splash i{animation:none}}</style>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -64,7 +64,14 @@ export class TrackingService {
   private fired = new Map<string, 'APPROACHING' | 'AT'>();
   private firedDay = '';
   private log: (TrackedView['today'][number] & { name: string })[] = [];
-  constructor(private readonly d: TrackingDeps) {}
+  constructor(private readonly d: TrackingDeps) {
+    const s = d.store.get<{ day: string; fired: [string, 'APPROACHING' | 'AT'][]; log: TrackingService['log'] }>('tracking.state');
+    if (s) {
+      this.firedDay = s.day;
+      this.fired = new Map(s.fired);
+      this.log = s.log;
+    }
+  }
 
   names(): string[] {
     return this.d.store.get<string[]>('tracking') ?? [];
@@ -140,6 +147,7 @@ export class TrackingService {
         n++;
       }
     }
+    if (n) this.d.store.set('tracking.state', { day: this.firedDay, fired: [...this.fired], log: this.log });
     return n;
   }
 

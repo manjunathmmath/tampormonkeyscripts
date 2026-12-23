@@ -1,3 +1,4 @@
+import { leanWord } from './leanWord';
 import type { Check } from './entryCheck';
 
 /** The trading rulebook (docs/trading-rulebook.md) as live checks for one index. It reads what the app already knows and never decides for you. */
@@ -52,7 +53,7 @@ export function evaluate(i: RuleIn): { rules: Rule[]; verdict: Verdict } {
   add('overnight', 'Time to close',
     i.minToClose == null ? 'na' : i.minToClose <= 30 ? 'warn' : 'pass',
     i.minToClose == null ? 'Outside NSE hours.' : i.minToClose <= 30 ? `The market closes in ${i.minToClose} min. Rule 2: never carry a position overnight.` : `${i.minToClose} min to the close.`);
-  add('call', 'The call is GO LONG or GO SHORT', dir ? 'pass' : 'fail', i.call ? `The call is ${i.call}.` : 'The call is not read yet.', !dir);
+  add('call', 'The signals lean long or short', dir ? 'pass' : 'fail', i.call ? `The call is ${leanWord(i.call)}.` : 'The call is not read yet.', !dir);
   add('gates', 'No red Trade Focus gate', i.redGates == null ? 'na' : i.redGates ? 'fail' : 'pass', i.redGates == null ? 'The gates are not read yet.' : i.redGates ? `${i.redGates} gate${i.redGates === 1 ? ' is' : 's are'} red.` : 'No red gate.');
   add('dead', 'Price is not in the dead zone', i.deadZone ? 'fail' : 'pass', i.deadZone ? 'Price is inside the dead zone: wait for a 5-minute close outside it.' : 'Outside the dead zone.', i.deadZone);
   const planOk = !!i.plan && (!dir || (i.plan.long ? dir > 0 : dir < 0));

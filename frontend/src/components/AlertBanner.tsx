@@ -7,7 +7,7 @@ interface Alert {
   id: number;
   at: number;
   name: string;
-  kind: 'SHORT_COVERING' | 'LONG_UNWINDING' | 'ENTRY_ZONE' | 'LEVEL_NEAR' | 'LEVEL_AT' | 'PRICE' | 'NEWS' | 'EVENT' | 'SYSTEM';
+  kind: 'SHORT_COVERING' | 'LONG_UNWINDING' | 'ENTRY_ZONE' | 'LEVEL_NEAR' | 'LEVEL_AT' | 'PRICE' | 'NEWS' | 'EVENT' | 'SYSTEM' | 'PLAN';
   title: string;
   text: string;
   clearedAt: number | null;

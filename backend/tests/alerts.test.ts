@@ -48,6 +48,22 @@ describe('entry zone alert', () => {
       outlookOn: () => on,
       outlook: async () => ({ ok: true, spot, plan: { long: true, entryPx: 24000, stop: 23950 } }),
     });
+  it('says near before the entry is reached, and reached only when it is', async () => {
+    let spot = 24030;
+    const s = new AlertService({
+      squeeze: { load: async () => ({ signal: { active: false, type: 'NONE' } }) },
+      today: () => '2026-11-23',
+      now: () => mon10,
+      outlookOn: () => true,
+      entryNames: () => [{ name: 'NIFTY 50', mcx: false }],
+      outlook: async () => ({ ok: true, spot, plan: { long: true, entryPx: 24000, stop: 23950 } }),
+    });
+    expect((await s.entryTick())[0]!.text).toContain('30 points short of the LONG entry 24000 (not reached yet)');
+    expect((await s.entryTick()).length).toBe(0);
+    spot = 23998;
+    expect((await s.entryTick())[0]!.title).toBe('ENTRY REACHED: NIFTY 50');
+    expect((await s.entryTick()).length).toBe(0);
+  });
   it('alerts once when price is within 0.15% of the entry zone, and only when switched on', async () => {
     const s = mk(true, 24010);
     expect((await s.entryTick()).length).toBe(3);
@@ -126,5 +142,48 @@ describe('plan events', () => {
     const b = run([103, 99], '2026-11-23T09:30:00+05:30');
     for (let k = 0; k < 2; k++) await b.s.planTick();
     expect(b.sent.map((x) => x.split('\n')[0])).toEqual(['🎯 NIFTY 50 · LONG plan entered']);
+  });
+});
+
+describe('a plan marked SKIP', () => {
+  it('is announced once and never followed', async () => {
+    let spot = 24050;
+    const sent: string[] = [];
+    let now = mon10;
+    const s = new AlertService({
+      squeeze: { load: async () => ({ signal: { active: false, type: 'NONE' } }) },
+      today: () => '2026-11-23',
+      now: () => now,
+      planEventsOn: () => true,
+      notify: async (t) => void sent.push(t),
+      entryNames: () => [{ name: 'NIFTY 50', mcx: false }],
+      outlook: async () => ({ ok: true, spot, plan: { long: true, entryPx: 24000, stop: 23900, t1: { price: 24050 } } }),
+    });
+    await s.planTick();
+    spot = 23990;
+    await s.planTick();
+    spot = 23800;
+    await s.planTick();
+    expect(sent.filter((t) => /entered|stop reached/.test(t))).toEqual([]);
+  });
+});
+
+describe('after a restart', () => {
+  it('keeps the alerts and does not tell the same thing again', async () => {
+    const mem = new Map<string, unknown>();
+    const store = { get: <T,>(k: string) => mem.get(k) as T | undefined, set: <T,>(k: string, v: T) => void mem.set(k, JSON.parse(JSON.stringify(v))), delete: (k: string) => void mem.delete(k) };
+    const mk = () => new AlertService({
+      squeeze: { load: async () => ({ signal: { active: false, type: 'NONE' } }) },
+      today: () => '2026-11-23',
+      now: () => mon10,
+      store,
+      outlookOn: () => true,
+      entryNames: () => [{ name: 'NIFTY 50', mcx: false }],
+      outlook: async () => ({ ok: true, spot: 24000, plan: { long: true, entryPx: 24000, stop: 23950 } }),
+    });
+    expect((await mk().entryTick()).length).toBe(1);
+    const after = mk();
+    expect((await after.entryTick()).length).toBe(0);
+    expect(after.since(0)).toHaveLength(1);
   });
 });

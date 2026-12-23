@@ -51,12 +51,16 @@ export function setMcxFutureExpiryPref(f: ((name: string) => string | undefined)
 }
 
 /** The futures contract the dashboard uses for a name: the soonest expiry that has not passed `day`. */
-export function nearestFuture(book: InstrumentBook, name: string, day: string): Instrument | undefined {
+export function nearestFuture(book: InstrumentBook, name: string, day: string, today = new Date(Date.now() + 19800000).toISOString().slice(0, 10)): Instrument | undefined {
   const u = UNDERLYING[name] ?? name;
   const mcx = book.futures('MCX', u);
   const list = mcx.length ? mcx : book.futures(exchangeFor(u), u);
   const pref = mcx.length ? mcxExpiryPref?.(u) : undefined;
-  return (pref ? list.find((f) => f.expiry === pref) : undefined) ?? list.find((f) => f.expiry >= day) ?? list[0];
+  // Kite refuses candles of an expired contract: on a Saturday, Friday's session must be read from the next one if the contract expired on Friday
+  const some = list.some((f) => f.expiry >= today);
+  const gone = (f: Instrument): boolean => some && f.expiry < today;
+  const live = (f: Instrument): boolean => f.expiry >= day && !gone(f);
+  return (pref ? list.find((f) => f.expiry === pref && !gone(f)) : undefined) ?? list.find(live) ?? list.find((f) => f.expiry >= day) ?? list[0];
 }
 
 /**

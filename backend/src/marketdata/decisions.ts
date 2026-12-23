@@ -208,14 +208,19 @@ export class DecisionService {
     // expiry day: an index whose options expire today (context only, never changes the call)
     const ex = this.d.expiryDay?.(day) ?? [];
     if (ex.length && this.d.expiryInput) {
-      const up = v.dir > 0;
-      const lines: string[] = [];
-      for (const n of ex) {
-        const inp = await this.d.expiryInput(n, req).catch(() => null);
-        const l = inp ? expiryContext(n, up, inp) : null;
-        if (l) lines.push(l);
+      if (!ex.includes(name)) {
+        // another index expires today: the full paragraph belongs to that index's own verdict, here a single line
+        v.warn.push(`Expiry day: ${ex.join(' + ')} options expire today, not ${name}'s. Expect sharper moves in ${ex.join(' + ')}; ${name} can follow.`);
+      } else {
+        const up = v.dir > 0;
+        const lines: string[] = [];
+        for (const n of ex) {
+          const inp = await this.d.expiryInput(n, req).catch(() => null);
+          const l = inp ? expiryContext(n, up, inp) : null;
+          if (l) lines.push(l);
+        }
+        v.warn.push(expiryWarning(ex, lines));
       }
-      v.warn.push(expiryWarning(ex, lines));
     }
     return { ...v, name, day, asOf: asOf ?? null, marketSignal: mkt.signal.signal, unavailable: [] };
   }

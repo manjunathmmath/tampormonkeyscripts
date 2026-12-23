@@ -2,7 +2,7 @@ export interface Alert {
   id: number;
   at: number;
   name: string;
-  kind: 'SHORT_COVERING' | 'LONG_UNWINDING' | 'ENTRY_ZONE' | 'LEVEL_NEAR' | 'LEVEL_AT' | 'PRICE' | 'NEWS' | 'EVENT' | 'SYSTEM';
+  kind: 'SHORT_COVERING' | 'LONG_UNWINDING' | 'ENTRY_ZONE' | 'LEVEL_NEAR' | 'LEVEL_AT' | 'PRICE' | 'NEWS' | 'EVENT' | 'SYSTEM' | 'PLAN';
   title: string;
   /** what to do about it */
   text: string;
@@ -13,6 +13,8 @@ export interface Alert {
 }
 
 type SqueezeLite = { signal: { active: boolean; type: string } };
+
+import type { KeyValueStore } from '../store/fileStore.js';
 
 export interface AlertDeps {
   squeeze: { load(r: { name: string; day: string }): Promise<unknown> };
@@ -31,7 +33,12 @@ export interface AlertDeps {
   holdMin?: () => number;
   /** send a message when a plan is replaced, entered, or reaches a target or its stop */
   planEventsOn?: () => boolean;
+  /** keeps the alert list and what was already told across restarts */
+  store?: KeyValueStore;
 }
+
+type PlanState = { day: string; key: string; status: 'wait' | 'in' | 'target1' | 'done'; spot: number };
+interface Saved { list: Alert[]; seq: number; active: [string, Alert][]; raisedAt: [string, number][]; raisedKind: [string, Alert['kind']][]; heldN: [string, number][]; entrySeen: string[]; planState: [string, PlanState][] }
 
 const IST = 330 * 60000;
 /** Is the market inside the window the old script scans (NSE 09:20 to 15:30, MCX 09:05 to 23:55), Monday to Friday. */
@@ -54,7 +61,34 @@ export class AlertService {
   private raisedKind = new Map<string, Alert['kind']>();
   private heldN = new Map<string, number>();
   private seq = 0;
-  constructor(private readonly d: AlertDeps) {}
+  constructor(private readonly d: AlertDeps) {
+    const s = d.store?.get<Saved>('alerts.state');
+    if (!s) return;
+    this.list = s.list;
+    this.seq = s.seq;
+    this.active = new Map(s.active);
+    this.raisedAt = new Map(s.raisedAt);
+    this.raisedKind = new Map(s.raisedKind);
+    this.heldN = new Map(s.heldN);
+    this.entrySeen = new Set(s.entrySeen);
+    this.planState = new Map(s.planState);
+  }
+
+  private saved = '';
+  private keep(): void {
+    if (!this.d.store) return;
+    // entry memory is only needed for the day it belongs to (each key starts with its day)
+    if (this.entrySeen.size > 300) this.entrySeen = new Set([...this.entrySeen].slice(-200));
+    const s: Saved = { list: this.list, seq: this.seq, active: [...this.active], raisedAt: [...this.raisedAt], raisedKind: [...this.raisedKind], heldN: [...this.heldN], entrySeen: [...this.entrySeen], planState: [...this.planState] };
+    const text = JSON.stringify(s);
+    if (text === this.saved) return;
+    this.saved = text;
+    try {
+      this.d.store.set('alerts.state', s);
+    } catch {
+      // a failed write only costs a repeat after the next restart
+    }
+  }
 
   private names(): { name: string; mcx: boolean }[] {
     const n = this.d.names ?? { nse: ['NIFTY 50', 'NIFTY BANK', 'SENSEX', 'RELIANCE', 'HDFCBANK', 'ICICIBANK'], mcx: ['GOLDM', 'SILVERM'] };
@@ -117,6 +151,7 @@ export class AlertService {
       }
     }
     this.list = this.list.slice(-100);
+    this.keep();
     return fresh;
   }
 
@@ -135,9 +170,15 @@ export class AlertService {
         const p = o?.ok && o.plan ? o.plan : null;
         if (!p || !o?.spot) continue;
         const key = `${this.d.today(mcx)}|${name}|${p.long ? 'L' : 'S'}|${Math.round(p.entryPx)}`;
-        if (this.entrySeen.has(key) || Math.abs(o.spot - p.entryPx) / o.spot > 0.0015) continue;
-        this.entrySeen.add(key);
-        const a: Alert = { id: ++this.seq, at: now, name, kind: 'ENTRY_ZONE', title: `ENTRY ZONE: ${name}`, text: `Price ${Math.round(o.spot)} reached the ${p.long ? 'LONG' : 'SHORT'} entry zone ${Math.round(p.entryPx)} of the Probable trade (stop ${Math.round(p.stop)}${p.t1 ? `, target ${Math.round(p.t1.price)}${p.t2 ? ` / ${Math.round(p.t2.price)}` : ''}` : ''}). This is the plan's level, not an instruction to trade.`, clearedAt: null };
+        const off = Math.abs(o.spot - p.entryPx);
+        if (off / o.spot > 0.0015) continue;
+        // no entry message for a plan whose first target pays less than the stop risks
+        if (p.t1 && Math.abs(p.t1.price - p.entryPx) < Math.abs(p.entryPx - p.stop)) continue;
+        // "reached" only when price is at or through the entry (a long comes down to it, a short comes up); before that it is only near
+        const reached = (o.spot - p.entryPx) * (p.long ? 1 : -1) <= p.entryPx * 0.0005;
+        if (this.entrySeen.has(`${key}|in`) || (!reached && this.entrySeen.has(`${key}|near`))) continue;
+        this.entrySeen.add(`${key}|${reached ? 'in' : 'near'}`);
+        const a: Alert = { id: ++this.seq, at: now, name, kind: 'ENTRY_ZONE', title: reached ? `ENTRY REACHED: ${name}` : `ENTRY NEAR: ${name}`, text: `Price ${Math.round(o.spot)} ${reached ? 'reached' : `is ${Math.round(off)} points short of`} the ${p.long ? 'LONG' : 'SHORT'} entry ${Math.round(p.entryPx)}${reached ? '' : ' (not reached yet)'} of the Probable trade (stop ${Math.round(p.stop)}${p.t1 ? `, target ${Math.round(p.t1.price)}${p.t2 ? ` / ${Math.round(p.t2.price)}` : ''}` : ''}). This is the plan's level, not an instruction to trade.`, clearedAt: null };
         this.list.push(a);
         fresh.push(a);
         if (this.d.notify) void this.d.notify(`${a.title}
@@ -146,6 +187,7 @@ ${a.text}`).catch(() => undefined);
         /* a name with no plan is skipped */
       }
     }
+    this.keep();
     return fresh;
   }
 
@@ -174,15 +216,17 @@ ${a.text}`).catch(() => undefined);
         const key = `${p.long ? 'L' : 'S'}|${Math.round(p.entryPx)}|${Math.round(p.stop)}`;
         const dir = p.long ? 1 : -1;
         const nearEntry = Math.abs(spot - p.entryPx) / spot <= 0.0005;
+        // a plan marked SKIP is announced once and then not followed
+        const poor = !!p.t1 && Math.abs(p.t1.price - p.entryPx) < Math.abs(p.entryPx - p.stop);
         const st = this.planState.get(name);
         const say = (text: string): void => { sent.push(text); void this.d.notify!(text).catch(() => undefined); };
         const side = p.long ? 'LONG' : 'SHORT';
-        const levels = [`Entry ${n0(p.entryPx)} · Stop ${n0(p.stop)}`, `Target ${p.t1 ? n0(p.t1.price) : '—'}${p.t2 ? ` / ${n0(p.t2.price)}` : ''}`];
+        const levels = [`Entry ${n0(p.entryPx)} · Stop ${n0(p.stop)}`, `Target ${p.t1 ? n0(p.t1.price) : '—'}${p.t2 ? ` / ${n0(p.t2.price)}` : ''}${p.t1 && Math.abs(p.t1.price - p.entryPx) < Math.abs(p.entryPx - p.stop) ? ' · SKIP: target 1 is smaller than the risk' : ''}`];
         if (!st || st.day !== day || st.key !== key) {
           // the first plan of the day is already in the open message; a later or replaced plan is announced
           const replaced = !!st && st.day === day;
           const firstQuiet = !replaced && mins < (mcx ? 9 * 60 + 40 : 9 * 60 + 50);
-          this.planState.set(name, { day, key, status: nearEntry ? 'in' : 'wait', spot });
+          this.planState.set(name, { day, key, status: poor ? 'done' : nearEntry ? 'in' : 'wait', spot });
           if (!firstQuiet) {
             say([`${p.long ? '🟢' : '🔴'} ${name} · ${replaced ? 'plan changed to' : 'new plan:'} ${side}`, ...levels, `Price ${n0(spot)} at ${hm}`, ...(replaced ? [`The earlier plan (${st.key.startsWith('L') ? 'LONG' : 'SHORT'} ${st.key.split('|')[1]}) no longer applies.`] : [])].join('\n'));
           }
@@ -209,6 +253,7 @@ ${a.text}`).catch(() => undefined);
         /* a name with no plan is skipped */
       }
     }
+    this.keep();
     return sent;
   }
 
@@ -217,6 +262,7 @@ ${a.text}`).catch(() => undefined);
     const a: Alert = { id: ++this.seq, at: (this.d.now ?? Date.now)(), clearedAt: null, ...x };
     this.list.push(a);
     this.list = this.list.slice(-100);
+    this.keep();
     if (this.d.notify) void this.d.notify(`${a.title}
 ${a.text}`).catch(() => undefined);
     return a;

@@ -1,17 +1,22 @@
-import { IndexSync } from '../components/IndexSync';
-import { TodaySummary } from '../components/TodaySummary';
-import { EntryTab, FutTab, OiTab } from '../components/DetailTabs';
 import { Icon } from '../components/Icon';
-import { SizeCard } from '../components/Insights';
 import { Info } from '../components/Info';
 import { IconButton } from '../components/IconButton';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type ScanState } from '../api';
-import { asOfQuery, nf, tradingDayNow } from '../lib/format';
+import { asOfQuery, nf, signed, tradingDayNow } from '../lib/format';
 import { useRefresh } from '../lib/refresh';
 import { ChartPage, LAYERS_KEY, LAYER_DEFS, LAYER_GROUPS, type Layers } from './ChartPage';
 import { FocusBody } from './Focus';
-import { OutlookCard, SignalsCard, SupportResistanceCard } from './DashboardPanels';
+import { CompareTable, Readout } from '../components/Readout';
+import { FutFlow } from '../components/FutFlow';
+import { TradeTicket } from '../components/TradeTicket';
+import { CurveCard, FinalVerdictCard, LiveContextCard, OrderFlowCard, SignalsCard, SqueezeCard, q, type Outlook } from './DashboardPanels';
+import { CommodityGlobalCard, CommodityLevelsCard, CommodityVerdictCard } from './CommodityCards';
+import { ChainTab } from '../components/ChainTab';
+import { type DayJournal } from '../components/MarketPanel';
+import { useAnswer } from '../lib/entryStore';
+import { evaluate, minutesToClose, stageOf } from '../lib/rules';
+import { change, label, useLines } from './NowBoard';
 import { Card, Loading, useLive } from './DashboardPanels';
 
 interface Mark { name: string; call: string; conf: string | null; dir: number; headline: string }
@@ -21,8 +26,8 @@ type Preset = 'Clean' | 'Standard' | 'Full';
 const PANES_KEY = 'groot.cv.panes';
 const LAYOUT_KEY = 'groot.cv.layout';
 const PINS_KEY = 'groot.cv.pins';
-const BOARD_KEY = 'groot.cv.board';
-const INSP_KEY = 'groot.cv.insp';
+// new keys: a panel closed in the older chart-first layout does not stay closed here
+const BOARD_KEY = 'groot.cv.board2';
 const DEFAULT_PANES = ['NIFTY 50', 'NIFTY BANK', 'SENSEX', 'GOLDM', 'SILVERM', 'CRUDEOILM'];
 const SETS_KEY = 'groot.cv.sets';
 interface ChartSet { label: string; names: string[] }
@@ -199,34 +204,46 @@ function SetMenu({ shown, onPick }: { shown: string[]; onPick: (names: string[])
   );
 }
 
-const TABS = ['Entry', 'OI', 'Futures', 'Gates', 'Trade', 'Levels', 'Agreement', 'Positional'] as const;
-type Tab = (typeof TABS)[number];
+const IDX = ['NIFTY 50', 'NIFTY BANK', 'SENSEX'];
+const isMcx = (n: string): boolean => /^(CRUDE|GOLD|SILVER|NATGAS|NATURALGAS|COPPER|ZINC|LEAD|ALUMIN|NICKEL|MENTHA|COTTON)/.test(n);
+const UNDERLYING: Record<string, string> = { 'NIFTY 50': 'NIFTY', 'NIFTY BANK': 'BANKNIFTY', SENSEX: 'SENSEX' };
 
-function Inspector({ name, onClose }: { name: string; onClose?: () => void }) {
-  const [tab, setTab] = useState<Tab>(() => {
-    const t = rd('groot.cv.itab', 'Entry') as Tab;
-    return TABS.includes(t) ? t : 'Entry';
-  });
-  const pick = (t: Tab): void => {
-    setTab(t);
-    wr('groot.cv.itab', t);
-  };
-  return (
-    <aside className="cv-insp" aria-label="Inspector">
-      <h3 className="cv-insp-h">{name}{onClose && <button type="button" className="btn" onClick={onClose} aria-label="Close the details">✕</button>}</h3>
-      <TodaySummary key={name} name={name} withAnswer={tab !== 'Entry'} />
-      <p className="cv-insp-links"><a className="link-btn" href={`#/timeline/${encodeURIComponent(name)}`}>Timeline of the day →</a> <a className="link-btn" href="#/focus">Trade Focus →</a></p>
-      <div className="chips" role="tablist">{TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={`chip sm ${tab === t ? 'on' : ''}`} onClick={() => pick(t)}>{t}</button>)}</div>
-      {tab === 'Entry' && <EntryTab name={name} />}
-      {tab === 'OI' && <OiTab key={name} name={name} />}
-      {tab === 'Futures' && <FutTab key={name} name={name} />}
-      {tab === 'Gates' && <FocusBody name={name} />}
-      {tab === 'Trade' && <>{['NIFTY 50', 'NIFTY BANK', 'SENSEX'].includes(name) && <IndexSync compact />}<OutlookCard name={name} /><SizeCard name={name} /></>}
-      {tab === 'Levels' && <SupportResistanceCard name={name} />}
-      {tab === 'Agreement' && <SignalsCard name={name} />}
-      {tab === 'Positional' && <PositionalTab name={name} />}
-    </aside>
-  );
+/** The rulebook's one-line answer for this name (RULES ALLOW, WAIT or NO ENTRY) with its reason. */
+function RulesCard({ name }: { name: string }) {
+  const lines = useLines([name]);
+  const other = name === 'NIFTY 50' ? 'NIFTY BANK' : 'NIFTY 50';
+  const cons = useLive<{ outcome: string; deadZoneBand: { broken: unknown } | null }>(`/consensus?${q(name)}`).data;
+  const otherCons = useLive<{ outcome: string }>(`/consensus?${q(other)}`).data;
+  const out = useLive<Outlook>(`/outlook?${q(name)}`).data;
+  const daily = useLive<{ trend: { verdict: string } | null }>(`/insight/daily?${q(name)}`, 300000).data;
+  const focus = useLive<{ rows: { tone: string }[] }>(`/focus?${q(name)}`, 60000).data;
+  const ex = useLive<{ today: string; indices: { name: string; options: { expiry: string }[] }[] }>('/data/expiries', 3600000).data;
+  const ev = useLive<{ items: { untilMin: number; india: { level: string } }[] }>('/news/events', 300000).data;
+  const jr = useLive<DayJournal>('/journal', 60000).data;
+  const answer = useAnswer(name);
+  const mcx = isMcx(name);
+  const row = ex?.indices.find((r) => r.name === (mcx ? name : (UNDERLYING[name] ?? name)));
+  const v = cons
+    ? evaluate({
+        name, call: cons.outcome,
+        expiryToday: ex && row ? row.options.some((c) => c.expiry === ex.today) : null,
+        minToClose: minutesToClose(Date.now(), mcx), plan: out?.ok ? out.plan : null, checks: answer?.checks ?? null,
+        deadZone: !!cons.deadZoneBand && !cons.deadZoneBand.broken && /dead zone/i.test(cons.outcome),
+        redGates: focus ? focus.rows.filter((r) => r.tone === 'bad').length : null,
+        other: IDX.includes(name) && otherCons ? { name: label(other), call: otherCons.outcome } : null,
+        eventInMin: (ev?.items ?? []).filter((e) => e.india.level === 'HIGH' && e.untilMin > -30).map((e) => e.untilMin).sort((a, b) => a - b)[0] ?? null,
+        stage: stageOf(daily?.trend?.verdict) || null,
+        day: jr ? { pnl: jr.guard.pnl, trades: jr.guard.trades, maxLoss: jr.guard.maxDailyLoss, maxTrades: jr.guard.maxTrades } : null,
+      })
+    : null;
+  const chg = change(lines[name]);
+  if (!v) return <p className="muted small-note">Reading the rules…</p>;
+  return <div className={`ix-verdict ${v.verdict.tone}`}><b>{v.verdict.title}</b><span>{v.verdict.text}{chg != null ? ` · ${label(name)} ${signed(chg)}% today` : ''}</span></div>;
+}
+
+/** Everything about one chart's name, always shown under it: nothing to open and no tabs. */
+function ChartDetails({ name }: { name: string }) {
+  return <Readout name={name} rules={<RulesCard name={name} />} />;
 }
 
 export function PositionalTab({ name }: { name: string }) {
@@ -267,20 +284,12 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
   }, []);
   // fitted to the window from a laptop up, also with the browser zoomed in (about 1280 by 620); a short window starts with the lower panel folded
   const wide = size.w >= 1280 && size.h >= 620;
-  const short = wide && size.h < 820;
-  const [boardDocked, setBoardDocked] = useState<boolean>(() => rd(BOARD_KEY, window.innerWidth >= 1500));
-  const [inspDocked, setInspDocked] = useState<boolean>(() => rd(INSP_KEY, false));
-  const [drawer, setDrawer] = useState<'board' | 'insp' | null>(null);
-  // the chart-first layout is the default: rows around the chart move into the details panel, and both side panels float over the charts
-  const [classic, setClassic] = useState<boolean>(() => rd('groot.cv.classic', false));
-  const docked = wide && classic;
-  const board = docked ? boardDocked : drawer === 'board';
-  const insp = docked ? inspDocked : drawer === 'insp';
-  const toggleBoard = (): void => { if (docked) { setBoardDocked(!boardDocked); wr(BOARD_KEY, !boardDocked); } else setDrawer(drawer === 'board' ? null : 'board'); };
-  const toggleInsp = (): void => { if (docked) { setInspDocked(!inspDocked); wr(INSP_KEY, !inspDocked); } else setDrawer(drawer === 'insp' ? null : 'insp'); };
-  // the OI / OBV bars under each chart: on where there is room, off on smaller screens until asked for (the choice is remembered)
-  const [oiPref, setOiPref] = useState<boolean | null>(() => rd<boolean | null>('groot.cv.oi', null));
-  const showOi = classic && (oiPref ?? wide);
+  // a wide window keeps the 9:15 board and the details panel fixed beside the charts, open unless closed; smaller screens open them as drawers
+  const [boardDocked, setBoardDocked] = useState<boolean>(() => rd(BOARD_KEY, true));
+  const [drawer, setDrawer] = useState(false);
+  const docked = wide;
+  const board = docked ? boardDocked : drawer;
+  const toggleBoard = (): void => { if (docked) { setBoardDocked(!boardDocked); wr(BOARD_KEY, !boardDocked); } else setDrawer(!drawer); };
   // full screen: only the toolbar and the charts, for the most room on a tablet
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -341,22 +350,42 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
   const cur = panes[act] ?? 'NIFTY 50';
   const layouts = narrow ? [1, 2] : [1, 2, 3, 4, 6];
   const phone = typeof window !== 'undefined' && window.innerWidth < 760;
-  // on a wide screen the view is as tall as the space left under whatever sits above it (banners come and go), so the charts never run below the window
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const fit = (): void => {
-      const e = root.current;
-      if (!e) return;
-      if (!(window.innerWidth >= 1280 && window.innerHeight >= 620) || document.body.classList.contains('cv-full')) { e.style.height = ''; return; }
-      const top = e.getBoundingClientRect().top + window.scrollY;
-      e.style.height = `${Math.max(480, window.innerHeight - top - 54)}px`;
-    };
-    fit();
-    const t = window.setInterval(fit, 600);
-    window.addEventListener('resize', fit);
-    return () => { window.clearInterval(t); window.removeEventListener('resize', fit); };
-  }, []);
   const gridRef = useRef<HTMLDivElement>(null);
+  // every "Why" and "more numbers" fold is shown open, including the ones that arrive with later data
+  // charts side by side start at the same height: each header takes the tallest one's height
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const heads = (): HTMLElement[] => [...grid.querySelectorAll<HTMLElement>('.pane-card')];
+    let frame = 0;
+    const even = (): void => {
+      const all = heads();
+      all.forEach((e) => { e.style.minHeight = ''; });
+      if (!grid.classList.contains('aligned') || all.length < 2) return;
+      // only those actually on the same line: on a phone the charts are one under another
+      const rows = new Map<number, HTMLElement[]>();
+      for (const e of all) { const top = Math.round(e.getBoundingClientRect().top); rows.set(top, [...(rows.get(top) ?? []), e]); }
+      for (const row of rows.values()) {
+        const h = Math.max(...row.map((e) => e.offsetHeight));
+        row.forEach((e) => { e.style.minHeight = `${h}px`; });
+      }
+    };
+    const later = (): void => { cancelAnimationFrame(frame); frame = requestAnimationFrame(even); };
+    const seen = new MutationObserver(later);
+    seen.observe(grid, { childList: true, subtree: true, characterData: true });
+    window.addEventListener('resize', later);
+    later();
+    return () => { cancelAnimationFrame(frame); seen.disconnect(); window.removeEventListener('resize', later); };
+  });
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const openAll = (): void => el.querySelectorAll('details:not([open])').forEach((x) => x.setAttribute('open', ''));
+    openAll();
+    const watch = new MutationObserver(openAll);
+    watch.observe(el, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, []);
   const [gridW, setGridW] = useState(0);
   useEffect(() => {
     const e = gridRef.current;
@@ -370,8 +399,19 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
   const wanted = layout === 1 || (phone && layout <= 2) ? 1 : layout === 2 ? 2 : layout === 4 ? 2 : 3;
   // never squeeze a chart below about 440px: fewer columns instead (the charts then stack and the page scrolls)
   const cols = gridW ? Math.max(1, Math.min(wanted, Math.floor((gridW + 10) / 450))) : wanted;
+  // the page is one screen: the chart view takes what is left below the app's own bars, and the charts give way to the readouts
+  const root = useRef<HTMLDivElement>(null);
+  const fit = layout <= cols;
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const put = (): void => { el.style.setProperty('--cv-top', `${Math.round(el.getBoundingClientRect().top + window.scrollY)}px`); };
+    put();
+    window.addEventListener('resize', put);
+    return () => window.removeEventListener('resize', put);
+  });
   return (
-    <div className={`chartview ${wide ? 'wide' : 'compact'}${short ? ' short' : ''}${full ? ' full' : ''}${classic ? '' : ' simple'}`} ref={root}>
+    <div ref={root} className={`chartview compact stacked cockpit${full ? ' full' : ''}`}>
       <div className="cv-bar">
         <div className="seg" role="group" aria-label="Charts">
           <span className="seg-l">Charts</span>
@@ -396,22 +436,24 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
           )}
         </div>
         <IconButton icon="board" label="9:15 board" on={board} onClick={toggleBoard} />
-        <IconButton icon="panel" label="Details of the selected chart (entry, OI, futures, gates, trade, levels)" on={insp} onClick={toggleInsp} />
-        {classic && <IconButton icon="options" label="OI / OBV bars under each chart" on={showOi} onClick={() => { setOiPref(!showOi); wr('groot.cv.oi', !showOi); }} />}
-        <button type="button" className={`btn${classic ? ' on' : ''}`} aria-pressed={classic} title="The old layout, with every row and panel around the charts" onClick={() => { setClassic(!classic); wr('groot.cv.classic', !classic); setDrawer(null); }}>Classic</button>
         <IconButton icon="expand" label={full ? 'Leave full screen (Esc)' : 'Full screen charts'} on={full} onClick={() => setFull(!full)} />
         <IconButton icon="refresh" label="Refresh all charts" onClick={() => void refresh()} />
         <span className="cv-about"><Info k="chart view" />{marks[cur] && <small title="Trade Focus of the selected chart">{cur}: {marks[cur]!.call}{marks[cur]!.conf ? ` (${marks[cur]!.conf})` : ''}</small>}</span>
       </div>
+      <TradeTicket names={panes.slice(0, layout)} />
       <div className="cv-body">
-        {!wide && drawer && classic && <div className="cv-backdrop" onClick={() => setDrawer(null)} aria-hidden="true" />}
-        {board && <Board onPick={(n) => { setName(act, n); if (!docked) setDrawer(null); }} current={cur} marks={marks} setMarks={setMarks} narrow={narrow} />}
-        <div className={`cv-grid${layout === 3 && cols === 2 ? ' odd' : ''}`} ref={gridRef} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ['--cvh' as string]: `max(${narrow ? 300 : 280}px, calc((100dvh - ${narrow ? 300 : 260}px) / ${Math.ceil(layout / cols)}))` }}>
+        {!wide && drawer && <div className="cv-backdrop" onClick={() => setDrawer(false)} aria-hidden="true" />}
+        {board && <Board onPick={(n) => { setName(act, n); if (!docked) setDrawer(false); }} current={cur} marks={marks} setMarks={setMarks} narrow={narrow} />}
+        <div className="cv-main">
+        <div className={`cv-grid${layout === 3 && cols === 2 ? ' odd' : ''}${cols > 1 ? ' aligned' : ''}`} ref={gridRef} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ['--cvh' as string]: `max(${narrow ? 300 : 280}px, calc((100dvh - ${narrow ? 300 : 260}px) / ${Math.ceil(layout / cols)}))` }}>
           {panes.slice(0, layout).map((n, i) => (
-            <ChartPage key={i} name={n} day={day} go={go} dark={dark} embedded short={short} showOi={showOi} layersIn={layers} onName={(x) => setName(i, x)} active={layout > 1 && act === i} onActive={() => setAct(i)} onDetails={classic ? undefined : () => { setAct(i); wr('groot.cv.itab', 'Entry'); if (!insp) toggleInsp(); }} />
+            <div className="cv-cell" key={i}>
+              <ChartPage name={n} day={day} go={go} dark={dark} embedded showOi={false} layersIn={layers} onName={(x) => setName(i, x)} active={layout > 1 && act === i} onActive={() => setAct(i)} />
+            </div>
           ))}
         </div>
-        {insp && <Inspector name={cur} onClose={docked ? undefined : () => setDrawer(null)} />}
+        <CompareTable names={panes.slice(0, layout)} rules={(n) => <RulesCard name={n} />} />
+        </div>
       </div>
     </div>
   );

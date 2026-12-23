@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { indexOdds, IndexOddsService, wilson, type BreadthEntry } from '../src/marketdata/indexOdds.js';
+import { indexOdds, nextDay, NEXT_MIN, IndexOddsService, wilson, type BreadthEntry } from '../src/marketdata/indexOdds.js';
 import type { Candle } from '../src/kite/client.js';
 
 const day = (i: number): string => new Date(Date.UTC(2020, 0, 1) + i * 86400000).toISOString().slice(0, 10);
@@ -29,5 +29,20 @@ describe('index odds', () => {
     expect(log[0]).toMatchObject({ bull: 70, close: 102 });
     expect(log[0]!.after5).toBeCloseTo(4.9, 1);
     expect(log[0]!.after10).toBeCloseTo(9.8, 1);
+  });
+});
+
+describe('next day', () => {
+  it('counts what the following day did, and says no lean when it matches the usual', () => {
+    const o = nextDay('X', make(600, (i) => 1000 + i * 3))!;
+    expect(o.n).toBeGreaterThanOrEqual(NEXT_MIN);
+    expect(o.up).toBe(100);
+    expect(o.usualUp).toBe(100);
+    expect(o.lean).toBe('none');
+    expect(nextDay('X', make(100, (i) => i))).toBeNull();
+  });
+  it('never counts the last day, which has no next day yet', () => {
+    const c = make(600, (i) => 1000 + i * 3);
+    expect(nextDay('X', c)!.usualN).toBe(c.length - 1 - 200);
   });
 });

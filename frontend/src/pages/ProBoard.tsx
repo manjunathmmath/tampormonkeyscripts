@@ -1,3 +1,4 @@
+import { leanWord } from '../lib/leanWord';
 import { Gauge } from '../components/Gauge';
 import { asOfQuery, nf, signed, tone } from '../lib/format';
 import { marketAgreement } from '../lib/now';
@@ -22,7 +23,7 @@ function Tile({ name, line }: { name: string; line?: Line }) {
   const pos = lo != null && hi != null && price != null && hi > lo ? Math.max(0, Math.min(100, ((price - lo) / (hi - lo)) * 100)) : null;
   return (
     <a className={`kpi ${t}`} href={`#/chart/${encodeURIComponent(name)}`} title="Open in Chart View">
-      <span className="kpi-top"><b>{label(name)}</b><span className={`call ${t}`}>{call || '…'}</span></span>
+      <span className="kpi-top"><b>{label(name)}</b><span className={`call ${t}`}>{call ? leanWord(call) : '…'}</span></span>
       <span className="kpi-val num">{price != null ? nf(price) : '—'}</span>
       <span className={`kpi-chg num ${chg == null ? '' : tone(chg)}`}>{chg != null ? `${signed(chg)}%` : 'no change read'}</span>
       <Sparkline values={line?.closes ?? []} base={line?.prev ?? undefined} tone={chg == null || chg >= 0 ? 'up' : 'dn'} height={34} />

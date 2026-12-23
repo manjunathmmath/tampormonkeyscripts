@@ -1,8 +1,13 @@
+import { HeadReads } from '../components/HeadReads';
+import { PosChip } from '../components/PosChip';
+import { leanWord } from '../lib/leanWord';
 import { createPortal } from 'react-dom';
-import { planOver, ZONE_SHARE } from '../lib/entryCheck';
+import { planOver, ZONE_SHARE, poorPlan } from '../lib/entryCheck';
 import { stance } from '../lib/stance';
 import { useLive } from './DashboardPanels';
 import { oddsWhy, planOdds, type OddsReply } from '../lib/planOdds';
+import { PlanStatus, usePlanStatus } from '../components/PlanStatus';
+import { TradeNow, useTradeNow } from '../components/TradeNow';
 import { explain } from '../lib/explain';
 import { thinLabels } from '../lib/chartLabels';
 import { SideStrength } from '../components/SideStrength';
@@ -14,7 +19,7 @@ import { FutBar, type FutData } from '../components/FutBar';
 import { EntryCheck } from '../components/EntryCheck';
 import { shortAnswer, useAnswer } from '../lib/entryStore';
 import { futWords, readingAt, runs, scoreWord } from '../lib/strips';
-import { FutFlow } from '../components/FutFlow';
+import { FutFlow, FutRead } from '../components/FutFlow';
 import { OiMoviePanel, InsightModal, MarkerNote, type InsightTab, type Marker } from '../components/Insights';
 import { OiObvBars } from '../components/OiObvBars';
 import { useOnDemand } from '../lib/refresh';
@@ -76,7 +81,7 @@ interface PlanLite {
 }
 /** the "Where it may turn" layer: for the nearest zones, how often price got that far and how often such a level turned it back (past frequencies) */
 interface RxZone { price: number; distPct: number; reach: { n: number; pct: number | null }; hold: { n: number; pct: number | null; kind: string } | null }
-interface RxView { name: string; days: number; up: RxZone[]; down: RxZone[] }
+interface RxView { name: string; days: number; up: RxZone[]; down: RxZone[]; retrace?: { up: boolean; levels: { pct: number; price: number; reach: { n: number; pct: number | null } }[] } }
 interface ZoneLite {
   price: number;
   strength: number;
@@ -90,8 +95,8 @@ interface ConsLite {
 
 const LAYER_DEFS = [
   ['levels', '9:15 levels'],
-  ['walls', 'OI walls'],
-  ['flow', 'OI flow'],
+  ['walls', 'OI walls + bars'],
+  ['flow', 'OI + OBV'],
   ['range', 'Day range'],
   ['dead', 'Dead zone'],
   ['zones', 'Support / resistance'],
@@ -141,7 +146,7 @@ interface ExtraLine {
   dashed?: boolean;
 }
 
-export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layersIn, onName, active = false, onActive, showOi = true, short = false, onDetails }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean; embedded?: boolean; layersIn?: Layers; onName?: (n: string) => void; active?: boolean; onActive?: () => void; showOi?: boolean; short?: boolean; onDetails?: () => void }) {
+export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layersIn, onName, active = false, showOi = true, onActive, short = false, onDetails }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean; embedded?: boolean; showOi?: boolean; layersIn?: Layers; onName?: (n: string) => void; active?: boolean; onActive?: () => void; short?: boolean; onDetails?: () => void }) {
   const [oi, setOi] = useState<OiAnalysis | null>(null);
   const answer = useAnswer(name ?? 'NIFTY 50');
   const [whyOpen, setWhyOpen] = useState(false);
@@ -182,7 +187,6 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   // the positional (daily-chart) view at the previous close, and whether its levels are open
   const [daily, setDaily] = useState<DailyView | null>(null);
   const [dailyOpen, setDailyOpen] = useState(false);
-  const flowEl = useRef<HTMLCanvasElement>(null);
   const el = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const candleS = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -212,10 +216,19 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     ? `/insight/entryodds?name=${encodeURIComponent(sym)}&day=${day}${asOfQuery()}&long=${plan.long ? 1 : 0}&price=${plan.entryPx}&entry=${plan.entryPx}&stop=${plan.stop}&t1=${plan.t1.price}${plan.t2 ? `&t2=${plan.t2.price}` : ''}`
     : '/health', 900000); // no plan: nothing to count
   const oddsReply = oddsQ.data;
+  const planState = usePlanStatus(sym);
+  // an index has the one-instruction card; until "details" is asked for, the other plan drawings stay off the chart
+  const tradeNow = useTradeNow(sym);
+  const [tnDetails, setTnDetails] = useState(false);
+  const quiet = !!tradeNow.data && !tnDetails;
+  const card = tradeNow.data?.state?.levels ?? null;
+  const cardKey = card ? `${card.long}|${card.entry}|${card.stop}|${card.t1}` : '';
+  const t1Ref = useRef<number | null>(null);
+  t1Ref.current = layers.trade ? plan?.t1?.price ?? null : null;
   const oddsNote = oddsWhy(oddsReply, oddsQ.err);
   const tick = names[sym] ? stream.ticks[names[sym]!] : undefined;
   // the official previous close (the daily candle), the figure the broker measures the day's change from
-  const [prevDay, setPrevDay] = useState<{ key: string; close: number } | null>(null);
+  const [prevDay, setPrevDay] = useState<{ key: string; close: number; official: number | null } | null>(null);
   const lastC = useRef<{ time: UTCTimestamp; open: number; high: number; low: number; close: number } | null>(null);
 
   useEffect(() => {
@@ -256,7 +269,18 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     const host = el.current;
     const wheel = (e: WheelEvent): void => { if (embedded && !e.ctrlKey) e.stopPropagation(); };
     host.addEventListener('wheel', wheel, { capture: true, passive: true });
-    candleS.current = c.addCandlestickSeries({ upColor: css('--up'), downColor: css('--dn'), borderVisible: false, wickUpColor: css('--up'), wickDownColor: css('--dn') });
+    candleS.current = c.addCandlestickSeries({ upColor: css('--up'), downColor: css('--dn'), borderVisible: false, wickUpColor: css('--up'), wickDownColor: css('--dn'),
+      // keep target 1 on screen, unless it is so far that it would flatten the candles
+      autoscaleInfoProvider: (orig: () => { priceRange: { minValue: number; maxValue: number } | null } | null) => {
+        const r = orig();
+        const p = t1Ref.current;
+        const range = r?.priceRange;
+        if (!r || !range || p == null) return r;
+        const span = range.maxValue - range.minValue;
+        if (p < range.minValue - span || p > range.maxValue + span) return r;
+        return { ...r, priceRange: { minValue: Math.min(range.minValue, p), maxValue: Math.max(range.maxValue, p) } };
+      },
+    });
     volS.current = c.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
     c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     c.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.18 } });
@@ -324,10 +348,11 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   useEffect(() => {
     if (!token || !shownDay) return;
     let stale = false;
-    history(token, `${addDays(shownDay, -12)} 00:00:00`, `${addDays(shownDay, -1)} 23:59:59`, 'day')
+    history(token, `${addDays(shownDay, -12)} 00:00:00`, `${shownDay} 23:59:59`, 'day')
       .then((c) => {
         const l = c.filter((k) => String(k[0]).slice(0, 10) < shownDay).slice(-1)[0];
-        if (!stale && l) setPrevDay({ key: `${token}|${shownDay}`, close: l[4] });
+        const own = c.find((k) => String(k[0]).slice(0, 10) === shownDay);
+        if (!stale && l) setPrevDay({ key: `${token}|${shownDay}`, close: l[4], official: own ? own[4] : null });
       })
       .catch(() => undefined);
     return () => { stale = true; };
@@ -338,6 +363,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   const shownKey = useRef('');
   const [oiErr, setOiErr] = useState<string | null>(null);
   const [again, setAgain] = useState(0);
+  const [insetShut, setInsetShut] = useState(() => window.innerWidth < 700);
   useOnDemand(async () => {
     void loadCandles();
     const q = `name=${encodeURIComponent(sym)}&day=${day}${asOfQuery()}`;
@@ -373,6 +399,29 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     part<{ points: { t: string; total: number }[] }>(`/scoreseries?${q}`, (r) => setSc(r.points));
     if (layers.events) part<{ name: string; markers: Marker[] }>(`/insight/markers?${q}`, (r) => setMoves(r.name === sym ? r.markers ?? [] : []));
   }, [sym, day, layers.events, layers.react, again]);
+  const { data: gates } = useLive<{ greens: number; judged: number; live: boolean; v: { call: string; headline: string; dir: number; tone: string; conf: string | null } }>(`/focus?name=${encodeURIComponent(sym)}&day=${day}${asOfQuery()}`, 60000);
+  const wallEntry = !!gates && /OI wall entry/.test(gates.v.headline);
+  const gateTone = !gates ? 'flat' : wallEntry ? (gates.v.dir > 0 ? 'up' : 'dn') : gates.v.tone === 'none' ? 'flat' : 'warn';
+  // while the market is open the OI and OBV on the chart are read again every 20 seconds
+  useEffect(() => {
+    if (!live || (!layers.flow && !layers.walls)) return;
+    const q = `name=${encodeURIComponent(sym)}&day=${day}`;
+    let on = true;
+    const t = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void api<OiAnalysis>(`/oi?${q}`)
+        .then((o) => {
+          if (!on || o.name !== sym) return;
+          setOi(o);
+          const h = JSON.stringify(o.rows);
+          const n = Date.now();
+          if (oiSig.current.h !== h) oiSig.current = { h, changedAt: n };
+          setOiStamp({ at: n, changedAt: oiSig.current.changedAt });
+        })
+        .catch(() => undefined); // the last numbers stay, with their time
+    }, 20_000);
+    return () => { on = false; window.clearInterval(t); };
+  }, [sym, day, live, layers.flow, layers.walls]);
   useEffect(() => { setMoves([]); setNote([]); setHover(null); setFutNow(null); setDaily(null); setDailyOpen(false); }, [sym, day]);
   // the markers sit on the candle where the change happened: arrows for a direction, a dot for a headline
   useEffect(() => {
@@ -433,12 +482,17 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       if (t.vixLower) out.push({ price: t.vixLower, title: `VIXL${pctOf('pVIXL')}`, color: css('--warn'), dashed: true });
       out.push({ price: t.prevPrice, title: 'Prev close', color: css('--muted'), dashed: true });
     }
-    if (plan && layers.trade) {
+    if (quiet && card) {
+      out.push({ price: card.entry, title: `ENTRY ${nfi(card.entry)}`, color: card.long ? css('--up') : css('--dn') });
+      out.push({ price: card.stop, title: `EXIT ${nfi(card.stop)}`, color: css('--dn'), dashed: true });
+      out.push({ price: card.t1, title: `TARGET 1 ${nfi(card.t1)}`, color: css('--up') });
+    }
+    if (plan && layers.trade && !quiet) {
       const c = idle ? css('--muted') : plan.long ? css('--up') : css('--dn');
       const po = planOdds(oddsReply, Math.abs(plan.entryPx - plan.stop));
-      out.push({ price: plan.entryPx, title: `ENTRY ${nfi(plan.entryPx)}${plan.tooFar ? ' · TOO FAR' : po ? ` · odds ${po.entry}` : plan.t1 ? ` · odds n/a: ${oddsNote}` : ' · no target'}`, color: c });
+      out.push({ price: plan.entryPx, title: `ENTRY ${nfi(plan.entryPx)}${plan.tooFar ? ' · TOO FAR' : poorPlan(plan.entryPx, plan.stop, plan.t1?.price ?? null) ? ' · SKIP: target too small' : po ? ` · odds ${po.entry}` : plan.t1 ? ` · odds n/a: ${oddsNote}` : ' · no target'}`, color: c });
       out.push({ price: plan.stop, title: `EXIT ${nfi(plan.stop)}${po ? ` · ${po.stop}% hit` : ''}`, color: idle ? css('--muted') : css('--dn'), dashed: true });
-      if (plan.t1) out.push({ price: plan.t1.price, title: `TARGET 1 ${nfi(plan.t1.price)}${po ? ` · ${po.t1}% hit` : ''}`, color: idle ? css('--muted') : css('--up'), dashed: true });
+      if (plan.t1) out.push({ price: plan.t1.price, title: `TARGET 1 ${nfi(plan.t1.price)}${po ? ` · ${po.t1}% hit` : ''}${po && po.t2 != null && po.t2 < 25 && po.t1 >= 25 ? ' · book all here' : ''}`, color: idle ? css('--muted') : css('--up'), dashed: true });
       if (plan.t2) out.push({ price: plan.t2.price, title: `TARGET 2 ${nfi(plan.t2.price)}${po && po.t2 != null ? ` · ${po.t2}% hit` : ''}`, color: idle ? css('--muted') : css('--up'), dashed: true });
     }
     if (layers.zones) {
@@ -447,70 +501,23 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     }
     if (rx && layers.react) {
       // plain words: the arrow says above or below, the % is how often price got that far on past days
-      const odds = (z: RxZone): string => `${z.reach.pct == null ? '?' : `${z.reach.pct}%`} reach${z.hold && z.hold.pct != null ? `, ${z.hold.pct}% turn` : z.hold && (z.hold.kind === 'OI wall' || z.hold.kind === 'Max pain') && z.hold.n < 8 ? `, turn ${z.hold.n}/8 recorded` : ''}`;
-      const lab = (z: RxZone, up: boolean): string => `${up ? '▲' : '▼'} ${nfi(z.price)} · ${odds(z)}`;
+      const odds = (z: RxZone): string => `${z.reach.pct == null ? '' : `${z.reach.pct}% reach`}${z.hold && z.hold.pct != null ? `, ${z.hold.pct}% turn` : z.hold && (z.hold.kind === 'OI wall' || z.hold.kind === 'Max pain') && z.hold.n < 8 ? `, turn ${z.hold.n}/8 recorded` : ''}`;
+      const lab = (z: RxZone, up: boolean): string => `${up ? '▲' : '▼'} ${nfi(z.price)}${odds(z) ? ` · ${odds(z).replace(/^, /, '')}` : ''}`;
       // a zone that sits on a line already drawn (entry, target, wall...) adds its figures to that label instead of drawing a second one on top
       const put = (z: RxZone, up: boolean): void => {
         const same = out.find((l) => Math.abs(l.price - z.price) <= z.price * 0.0003);
         // a plan line already carries its own figure; a second percentage beside it would only confuse
-        if (same) same.title = /^(ENTRY|EXIT|TARGET)/.test(same.title) && /hit|odds|no target|TOO FAR/.test(same.title) ? same.title : `${same.title} · ${odds(z)}`;
+        if (same) same.title = /^(ENTRY|EXIT|TARGET)/.test(same.title) && /hit|odds|no target|TOO FAR/.test(same.title) ? same.title : odds(z) ? `${same.title} · ${odds(z).replace(/^, /, '')}` : same.title;
         else out.push({ price: z.price, title: lab(z, up), color: css(up ? '--dn' : '--up'), dashed: true });
       };
       rx.up.forEach((z) => put(z, true));
       rx.down.forEach((z) => put(z, false));
+      // pullback levels of today's move (38 / 50 / 62 percent), with how often price went that far from now on past days
+      for (const l of rx.retrace?.levels ?? []) out.push({ price: l.price, title: `PULLBACK ${l.pct}% ${nfi(l.price)}${l.reach.pct != null ? ` · ${l.reach.pct}% reach` : ''}`, color: css('--accent'), dashed: true });
     }
     return out;
-  }, [rx, layers.react, oi, cons, plan, zones, lp, layers.prob, layers.walls, layers.dead, layers.range, layers.trade, layers.zones, dark, idle, oddsReply, oddsNote]);
+  }, [rx, layers.react, oi, cons, plan, zones, lp, layers.prob, layers.walls, layers.dead, layers.range, layers.trade, layers.zones, dark, idle, oddsReply, oddsNote, quiet, cardKey]);
 
-  // OI flow drawn on the chart: the change in call OI (red) and put OI (green) at each strike today, growing left from the price axis
-  useEffect(() => {
-    const cv = flowEl.current;
-    const host = el.current;
-    if (!cv || !host) return;
-    let lastKey = '';
-    const draw = (): void => {
-      const cs = candleS.current;
-      const c = chart.current;
-      const g = cv.getContext('2d');
-      if (!cs || !c || !g) return;
-      const w = host.clientWidth;
-      const h = host.clientHeight;
-      const rows = layers.flow && oi ? oi.rows : [];
-      const ys = rows.map((r) => cs.priceToCoordinate(parseFloat(r.strike)));
-      const key = `${w}x${h}|${host.offsetTop}|${rows.length}|${ys.map((y) => (y == null ? 'n' : Math.round(y))).join(',')}|${dark}`;
-      if (key === lastKey) return;
-      lastKey = key;
-      const dpr = window.devicePixelRatio || 1;
-      cv.width = w * dpr;
-      cv.height = h * dpr;
-      cv.style.width = `${w}px`;
-      cv.style.height = `${h}px`;
-      cv.style.top = `${host.offsetTop}px`; // the canvas sits over the chart, whatever is above it (the legend line)
-      cv.style.left = `${host.offsetLeft}px`;
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.clearRect(0, 0, w, h);
-      if (!rows.length) return;
-      const edge = w - c.priceScale('right').width();
-      const maxLen = Math.min(140, edge * 0.28);
-      const mag = Math.max(1e-9, ...rows.flatMap((r) => [Math.abs(parseFloat(r.chgCE) || 0), Math.abs(parseFloat(r.chgPE) || 0)]));
-      const valid = ys.filter((y) => y != null).map(Number);
-      const step = valid.length > 1 ? Math.abs(valid[0]! - valid[valid.length - 1]!) / (valid.length - 1) : 12;
-      const bh = Math.max(2, Math.min(10, step * 0.38));
-      rows.forEach((r, i) => {
-        const y = ys[i];
-        if (y == null || y < 0 || y > h) return;
-        const ce = Math.abs(parseFloat(r.chgCE) || 0);
-        const pe = Math.abs(parseFloat(r.chgPE) || 0);
-        g.fillStyle = css('--dn-soft');
-        g.fillRect(edge - (ce / mag) * maxLen, y - bh - 0.5, (ce / mag) * maxLen, bh);
-        g.fillStyle = css('--up-soft');
-        g.fillRect(edge - (pe / mag) * maxLen, y + 0.5, (pe / mag) * maxLen, bh);
-      });
-    };
-    draw();
-    const t = window.setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 300); // follows pan, zoom and rescaling of the price axis
-    return () => window.clearInterval(t);
-  }, [oi, layers.flow, dark]);
 
   // 9:15 levels of this name for the day
   useEffect(() => {
@@ -536,9 +543,9 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       if (key === lastKey) return;
       lastKey = key;
       const dpr = window.devicePixelRatio || 1;
-      cv.width = w * dpr;
+      cv.width = Math.round(w * dpr);
       cv.height = 18 * dpr;
-      cv.style.width = `${w}px`;
+      cv.style.width = `${cv.width / dpr}px`;
       cv.style.height = '18px';
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, 18);
@@ -581,10 +588,10 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       const w = host.clientWidth;
       if (cv === rCv) { cv.style.top = `${host.offsetTop}px`; cv.style.left = `${host.offsetLeft}px`; }
       const dpr = window.devicePixelRatio || 1;
-      cv.width = w * dpr;
-      cv.height = h * dpr;
-      cv.style.width = `${w}px`;
-      cv.style.height = `${h}px`;
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      cv.style.width = `${cv.width / dpr}px`;
+      cv.style.height = `${cv.height / dpr}px`;
       const g = cv.getContext('2d');
       g?.setTransform(dpr, 0, 0, dpr, 0, 0);
       g?.clearRect(0, 0, w, h);
@@ -598,16 +605,28 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       const h = host.clientHeight;
       const pts = layers.score ? sc : [];
       const xs = pts.map((p) => c.timeScale().timeToCoordinate(toTime(`${day}T${p.t}:00+0530`)));
-      const ys = plan && layers.trade ? [plan.entryPx, plan.stop, plan.t1?.price, plan.t2?.price].map((v) => (v == null ? null : cs.priceToCoordinate(v))) : [];
+      const ys = plan && layers.trade && !quiet ? [plan.entryPx, plan.stop, plan.t1?.price, plan.t2?.price].map((v) => (v == null ? null : cs.priceToCoordinate(v))) : [];
       // the moment the plan was first made today, as a vertical line (live day only)
       let xp: number | null = null;
       let hm = '';
-      if (plan?.held?.since && layers.trade) {
+      if (plan?.held?.since && layers.trade && !quiet) {
         const m = Math.floor(((plan.held.since + 19800000) % 86400000) / 300000) * 5;
         hm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
         xp = c.timeScale().timeToCoordinate(toTime(`${day}T${hm}:00+0530`));
       }
-      const key = `${xp == null ? 'n' : Math.round(xp)}|${w}|${h}|${host.offsetTop}|${Math.round(lbWidth.current)}|${pts.length}|${xs.map((x) => (x == null ? 'n' : Math.round(x))).join(',')}|${ys.map((y) => (y == null ? 'n' : Math.round(y))).join(',')}|${dark}`;
+      // where each warning happened
+      const marks = (layers.trade && !quiet ? planState.view?.events ?? [] : []).map((ev) => {
+        const m = Math.floor((Number(ev.t.slice(0, 2)) * 60 + Number(ev.t.slice(3, 5))) / 5) * 5;
+        const at = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        return { x: c.timeScale().timeToCoordinate(toTime(`${day}T${at}:00+0530`)), ev, n: 1 };
+      }).reduce<Array<{ x: number | null; ev: { t: string; status: string }; n: number }>>((out, m) => {
+        // the same warning repeated on later refreshes is one mark at its first time, with a count
+        const last = out[out.length - 1];
+        if (last && last.ev.status === m.ev.status) last.n += 1;
+        else out.push(m);
+        return out;
+      }, []);
+      const key = `${marks.map((m) => (m.x == null ? 'n' : Math.round(m.x))).join(',')}|${xp == null ? 'n' : Math.round(xp)}|${w}|${h}|${host.offsetTop}|${Math.round(lbWidth.current)}|${pts.length}|${xs.map((x) => (x == null ? 'n' : Math.round(x))).join(',')}|${ys.map((y) => (y == null ? 'n' : Math.round(y))).join(',')}|${dark}`;
       if (key === lastKey) return;
       lastKey = key;
       const g = size(sCv, 36);
@@ -641,6 +660,46 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         r.fillStyle = css('--muted');
         r.fillText(`plan made ${hm}`, Math.min(w - 60, Math.round(xp) + 4), 12);
       }
+      if (r) {
+        marks.forEach((m, k) => {
+          if (m.x == null || m.x < 0 || m.x > w) return;
+          const color = m.ev.status === 'PROTECT PROFIT' || m.ev.status === 'BOOK SOME?' ? css('--accent') : m.ev.status === 'GOING AGAINST YOU' ? '#f97316' : css('--dn');
+          const y = 26 + (k % 3) * 14;
+          r.fillStyle = color;
+          r.beginPath();
+          r.moveTo(m.x - 5, y - 8);
+          r.lineTo(m.x + 5, y - 8);
+          r.lineTo(m.x, y);
+          r.fill();
+          r.font = '600 10px system-ui, sans-serif';
+          r.fillText(m.n > 1 ? `${m.ev.status} (since ${m.ev.t.slice(0, 5)})` : m.ev.status, Math.min(w - 170, m.x + 7), y - 1);
+        });
+      }
+      // open interest at each strike, drawn at that price along the left edge: calls above the line, puts below
+      if (r && layers.walls && oi && oi.name === sym && oi.rows.length > 0) {
+        const n = (v: string): number => parseFloat(String(v).replace(/,/g, '')) || 0;
+        const max = Math.max(...oi.rows.flatMap((x) => [n(x.oiCE), n(x.oiPE)]), 1);
+        const full = Math.min(130, w * 0.18);
+        r.font = '600 9px system-ui, sans-serif';
+        r.textBaseline = 'middle';
+        for (const x of oi.rows) {
+          const y = cs.priceToCoordinate(n(x.strike));
+          if (y == null || y < 10 || y > h - 40) continue;
+          ([[x.oiCE, x.chgCE, css('--dn'), -6], [x.oiPE, x.chgPE, css('--up'), 1]] as const).forEach(([total, chg, color, off]) => {
+            const len = (n(total) / max) * full;
+            const added = Math.min(len, (Math.abs(n(chg)) / max) * full);
+            r.fillStyle = color;
+            r.globalAlpha = 0.22;
+            r.fillRect(0, y + off, len, 5);
+            // the solid end is what was added today; an outline is what was taken off
+            if (n(chg) >= 0) { r.globalAlpha = 0.8; r.fillRect(len - added, y + off, added, 5); }
+            else { r.globalAlpha = 0.8; r.strokeStyle = color; r.strokeRect(len + 0.5, y + off + 0.5, added, 4); }
+            r.globalAlpha = 1;
+            r.fillText(`${n(chg) > 0 ? '+' : ''}${chg}`, len + (n(chg) < 0 ? added : 0) + 4, y + off + 3);
+          });
+        }
+        r.textBaseline = 'alphabetic';
+      }
       if (r && plan && ys[0] != null && ys[1] != null) {
         const [e, st, t1, t2] = ys as (number | null)[];
         const axisW = chart.current?.priceScale('right').width() ?? 0;
@@ -664,7 +723,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     draw();
     const t = window.setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 300);
     return () => window.clearInterval(t);
-  }, [sc, plan, layers.score, layers.trade, day, dark, idle]);
+  }, [sc, plan, layers.score, layers.trade, layers.walls, oi, sym, day, dark, idle, planState.view, quiet]);
 
   // seconds to the next 5-minute candle while the market is open
   useEffect(() => {
@@ -706,34 +765,37 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       if (key === lastKey) return;
       lastKey = key;
       const dpr = window.devicePixelRatio || 1;
-      cv.width = w * dpr;
-      cv.height = h * dpr;
-      cv.style.width = `${w}px`;
-      cv.style.height = `${h}px`;
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      cv.style.width = `${cv.width / dpr}px`;
+      cv.style.height = `${cv.height / dpr}px`;
       cv.style.top = `${host.offsetTop}px`;
       cv.style.left = `${host.offsetLeft}px`;
       const g = cv.getContext('2d');
       if (!g) return;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
-      const GAP = 15;
+      const GAP = 18;
       const pos = items.map((i) => i.y);
       for (let i = 1; i < pos.length; i++) if (pos[i]! - pos[i - 1]! < GAP) pos[i] = pos[i - 1]! + GAP;
       // if the pile ran off the bottom, pull it back up
       for (let i = pos.length - 2; i >= 0; i--) if (pos[i + 1]! - pos[i]! < GAP && pos[i + 1]! > h - 34) pos[i] = pos[i + 1]! - GAP;
-      g.font = '600 10px system-ui, sans-serif';
+      const snap = (v: number): number => Math.round(v * dpr) / dpr;
+      const FONT = '600 11px "Segoe UI", system-ui, sans-serif';
+      g.font = FONT;
       g.textBaseline = 'middle';
       // keep a blank column on the right for the labels, so they never cover the latest candles
-      const widest = items.reduce((m, it) => Math.max(m, g.measureText(it.title).width + 10), 0);
+      const widest = items.reduce((m, it) => Math.max(m, g.measureText(it.title).width + 14), 0);
       const sp = c.timeScale().options().barSpacing || 6;
-      const want = Math.min(40, Math.ceil((widest + 14) / sp));
+      const want = Math.min(70, Math.ceil((widest + 26) / sp));
       if (Math.abs((c.timeScale().options().rightOffset ?? 0) - want) > 1) c.timeScale().applyOptions({ rightOffset: want });
       lbWidth.current = widest;
       boxes = [];
       items.forEach((it, i) => {
-        const y = pos[i]!;
-        const tw = g.measureText(it.title).width + 10;
-        const x = w - axisW - tw - 6;
+        const y = snap(pos[i]!);
+        // one column, all the same width, so the eye reads straight down
+        const tw = Math.ceil(widest);
+        const x = snap(w - axisW - tw - 6);
         if (Math.abs(y - it.y) > 1.5) {
           g.strokeStyle = it.color;
           g.globalAlpha = 0.6;
@@ -743,10 +805,15 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
           g.stroke();
           g.globalAlpha = 1;
         }
-        g.fillStyle = it.color;
+        // the plan's own lines are filled; everything else is quiet: plain ground with a coloured edge
+        const own = /^(ENTRY|EXIT|TARGET) /.test(it.title);
+        g.fillStyle = own ? it.color : css('--surface');
         g.fillRect(x, y - 7, tw, 14);
-        g.fillStyle = '#fff';
-        g.fillText(it.title, x + 5, y + 0.5);
+        g.fillStyle = it.color;
+        g.fillRect(x, y - 7, 3, 14);
+        g.font = own ? FONT.replace('600', '700') : FONT;
+        g.fillStyle = own ? '#fff' : css('--text');
+        g.fillText(it.title, x + 8, y + 0.5);
         if (it.all.length > 1) boxes.push({ x, y, w: tw, all: it.all, color: it.color });
       });
       const at = point;
@@ -787,6 +854,28 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     };
   }, [lbVer, dark]);
 
+  // the whole day in view, with a blank strip on the right as wide as the price labels (and a little room on the left for the 9:15 marker)
+  const barCount = useRef(0);
+  const fitDay = (): void => {
+    const ts = chart.current?.timeScale();
+    const count = barCount.current;
+    const w = ts?.width() ?? 0;
+    if (!ts || !count || !(w > 0)) return;
+    const blank = Math.min(0.5, (lbWidth.current + 26) / w);
+    ts.setVisibleLogicalRange({ from: -1.5, to: -1.5 + (count + 1.5) / (1 - blank) });
+  };
+  // a chart is often sized before its place on the screen is settled, and the labels appear after the candles: fit again when either width changes
+  useEffect(() => {
+    let last = '';
+    const t = window.setInterval(() => {
+      const w = chart.current?.timeScale().width() ?? 0;
+      if (!(w > 0) || !barCount.current) return;
+      const key = `${Math.round(w / 40)}|${Math.round(lbWidth.current / 24)}`;
+      if (key !== last) { last = key; fitDay(); }
+    }, 400);
+    return () => window.clearInterval(t);
+  }, []);
+
   // draw the data
   useEffect(() => {
     const cs = candleS.current;
@@ -798,9 +887,8 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     if (candles.length) {
       const ts = chart.current?.timeScale();
       ts?.fitContent();
-      // room for the markers of the first candle (the 9:15 zone) at the left edge
-      const vr = ts?.getVisibleLogicalRange();
-      if (ts && vr) ts.setVisibleLogicalRange({ from: vr.from - 1.5, to: vr.to });
+      barCount.current = candles.length;
+      fitDay();
     }
     const l = candles[candles.length - 1];
     lastC.current = l ? { time: toTime(l[0]), open: l[1], high: l[2], low: l[3], close: l[4] } : null;
@@ -833,7 +921,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       labels.current.push({ price: x.price, title: x.title, color: x.color });
     }
     // the price from which the first target is worth 1.5 times the risk
-    if (plan?.t1) {
+    if (plan?.t1 && !quiet) {
       const at = (plan.t1.price + 1.5 * plan.stop) / 2.5;
       lines.current.push(cs.createPriceLine({ price: at, color: idle ? css('--muted') : css('--accent'), lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: '' }));
       labels.current.push({ price: at, title: '1.5R from here', color: idle ? css('--muted') : css('--accent') });
@@ -851,7 +939,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
     add(scanItem.bso, `BSO${pctOf('pBSO')}`, css('--dn'), LineStyle.Dashed);
     add(scanItem.bst, `BST${pctOf('pBST')}`, css('--dn'), LineStyle.Solid);
     setLbVer((n) => n + 1);
-  }, [scanItem, dark, candles.length, extra, layers.levels, lp, layers.prob, plan?.stop, plan?.t1?.price, idle]);
+  }, [scanItem, dark, candles.length, extra, layers.levels, lp, layers.prob, plan?.stop, plan?.t1?.price, idle, quiet]);
 
   const dayCandles = candles.filter((k) => k[0].slice(0, 10) === day);
   // the market-wide no-trade guard, for NSE names only
@@ -859,7 +947,9 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
   const last = dayCandles[dayCandles.length - 1];
   // no change is shown until the previous close is known: measuring from the open instead can even show the wrong sign
   const ref = prevDay && prevDay.key === `${token}|${shownDay}` ? prevDay.close : null;
-  const px = tick && tick.ltp > 0 && live ? tick.ltp : last?.[4];
+  // once the session is over the price is the exchange's closing price, not the last 5-minute trade
+  const closing = !ms.open && !getSnapshot() && prevDay && prevDay.key === `${token}|${shownDay}` ? prevDay.official : null;
+  const px = tick && tick.ltp > 0 && live ? tick.ltp : closing ?? last?.[4];
   const chg = px != null && ref != null ? px - ref : null;
   const pct = chg != null && ref ? (chg / ref) * 100 : null;
 
@@ -887,12 +977,20 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
           </p>
         </div>
         <div className="cv-chips">
-          {cons && (() => { const st = stance(cons as never); return st ? <span className={`call ${st.tone}`} title={`${st.hint} (the app's call: ${cons.outcome})`}>{st.label}</span> : <span className={`call ${cons.outcome.includes('LONG') ? 'up' : cons.outcome.includes('SHORT') ? 'dn' : 'flat'}`}>{cons.outcome}</span>; })()}
+          {/* the one verdict: the classic Focus gate headline comes first, then the other reads. */}
+          <a className={`call gate ${gateTone}`} href="#/focus" title={gates ? `${gates.v.headline} · ${gates.greens} of ${gates.judged} gates green${gates.live ? '' : ' · not live'}` : 'Reading the Focus gates'} onClick={() => { try { localStorage.setItem('groot.focus', sym); } catch { /* ignore */ } }}>
+            {gates ? gates.v.headline : 'Reading the gates…'}{gates?.v.conf ? <small> · {gates.v.conf.toLowerCase()} confidence</small> : null}
+          </a>
+          {cons && (() => { const st = stance(cons as never); return st ? <span className={`call ${st.tone}`} title={`${st.hint} (the app's call: ${cons.outcome})`}>{st.label}</span> : <span className={`call ${cons.outcome.includes('LONG') ? 'up' : cons.outcome.includes('SHORT') ? 'dn' : 'flat'}`}>{leanWord(cons.outcome)}</span>; })()}
           <SideStrength cons={cons} compact />
           {cons && <span className={`num score-chip ${tone(cons.score.score.total)}`}>score {signed(cons.score.score.total, 2)}</span>}
           {cons?.deadZoneBand && !cons.deadZoneBand.broken && !/dead zone/i.test(cons.outcome) && <span className="chip-dz">dead zone</span>}
           {!plan && <span className="chip-noplan" title="A plan needs the option chain and a clear direction. It appears here and on the chart when ready.">no plan yet</span>}
           {onDetails && answer && <button type="button" className={`entry-chip ${answer.tone}`} onClick={onDetails} title={`${answer.title}. ${answer.text}`}>{shortAnswer(answer)}</button>}
+        </div>
+        <div className="cv-reads">
+          <PosChip name={sym} />
+          <HeadReads name={sym} />
         </div>
         <div className="why-wrap">
           <IconButton icon="info" label="What is happening on this chart, in plain words" on={whyOpen} onClick={() => setWhyOpen((v) => !v)} />
@@ -910,7 +1008,7 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
             document.body,
           )}
         </div>
-        <IconButton icon="eye" label="Insights: position size, option ticket, OI movie, days like today, what changed" onClick={() => setInsight('size')} />
+        <IconButton icon="eye" label="Insights: option ticket, futures, OI movie, days like today, what changed" onClick={() => setInsight('ticket')} />
         <div className="quote-block">
           <div className="idx-price num">{px != null ? nf(px) : '—'}</div>
           <div className={`idx-chg num ${tone(chg)}`}>
@@ -925,7 +1023,11 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
         </p>
       )}
 
-      {(plan || embedded || dailyChip) && (
+      {tradeNow.data && (
+        <TradeNow name={sym} view={tradeNow.data} mine={planState.view} onChange={() => { planState.reload(); tradeNow.reload(); }} details={tnDetails} onDetails={() => setTnDetails((v) => !v)} />
+      )}
+
+      {!quiet && (plan || embedded || dailyChip) && (
       <div className={`plan-line ${plan ? (plan.long ? 'up' : 'dn') : dailyChip ? 'none' : 'none level'}${plan && cons && /^WAIT/.test(cons.outcome) ? ' idle' : ''}`}>
         {plan ? (
           <>
@@ -935,6 +1037,8 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
               const dir = plan.long ? 1 : -1;
               const away = (px - plan.entryPx) * dir;
               const zone = Math.abs(plan.entryPx - plan.stop) * ZONE_SHARE;
+              // the status strip below says where price is; only a finished plan is still named here
+              if (!over && planState.view) return null;
               const text = over || (away > zone ? `waiting: price must come ${plan.long ? 'down' : 'up'} to ${nfi(plan.entryPx)} (${nfi(away)} away)` : 'price is in the entry zone');
               return <span className={over ? 'dn' : 'muted'} title="Where price is against this plan now. The plan is finished only at its stop or target 1.">{text}</span>;
             })()}
@@ -951,10 +1055,13 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       </div>
       )}
 
-      {embedded && !(plan && px != null) && <div className="ec ec-none">No plan to check</div>}
+      {!quiet && <PlanStatus name={sym} view={planState.view} onChange={planState.reload} />}
 
-      {plan && px != null && (
+      {!quiet && embedded && !(plan && px != null) && <div className="ec ec-none">No plan to check</div>}
+
+      {!quiet && plan && px != null && (
         <EntryCheck
+          gate={plan && wallEntry && gates!.v.call === (plan.long ? 'LONG' : 'SHORT') ? null : (gates?.v.headline ?? 'the gates are not read yet')}
           key={sym}
           name={sym}
           day={day}
@@ -1038,7 +1145,12 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
           </div>
         ) : null)}
         <div ref={el} className="chart-host" />
-        <canvas ref={flowEl} className="oi-flow" aria-hidden="true" />
+        {embedded && !showOi && layers.flow && oi && oi.rows.length > 0 && (
+          <div className={`oi-inset${insetShut ? ' shut' : ''}`}>
+            <button type="button" className="oi-inset-h" aria-expanded={!insetShut} onClick={() => setInsetShut((v) => !v)}>{insetShut ? '▸' : '▾'} OI change / OBV by strike</button>
+            {!insetShut && <OiObvBars rows={oi.rows} walls={oi.walls} half={138} name={sym} spot={oi.ltp} />}
+          </div>
+        )}
         <canvas ref={rrEl} className="rr-cv" aria-hidden="true" />
         <canvas ref={lbEl} className="rr-cv lb-cv" aria-hidden="true" />
         {/* the two strips sit under the chart, each saying in words what it reads now (or at the candle under the pointer) */}
@@ -1079,14 +1191,14 @@ export function ChartPage({ name, day: dayArg, go, dark, embedded = false, layer
       {layers.futpanel && !(embedded && showOi) && (
         <section className="card ff-card" aria-label="Futures price, open interest and premium">
           <div className="card-head"><button type="button" className="fold-btn" onClick={foldFf} aria-expanded={!ffShut} aria-label={ffShut ? 'Show the futures panel' : 'Fold the futures panel'} title={ffShut ? 'Show the futures panel' : 'Fold the futures panel'}>{ffShut ? '▸' : '▾'}</button><h2>Futures panel</h2><span className="muted">{sym}</span></div>
-          {!ffShut && <FutFlow key={sym} name={sym} compact={embedded} />}
+          {!ffShut && (embedded ? <FutRead key={sym} name={sym} /> : <FutFlow key={sym} name={sym} />)}
         </section>
       )}
 
       {(!embedded || showOi) && (
         <section className={`card cv-oibars${oiShut ? ' shut' : ''}`} aria-label="Open interest and futures panel">
           <div className="card-head"><button type="button" className="fold-btn" onClick={foldOi} aria-expanded={!oiShut} title={oiShut ? 'Show the strike panel' : 'Fold the strike panel'} aria-label={oiShut ? 'Show the strike panel' : 'Fold the strike panel'}>{oiShut ? '▸' : '▾'}</button><h2>{embedded && oiView === 'fut' ? 'Futures' : 'OI / OBV by strike'}</h2><Info k="OI / OBV by strike" /><div className="seg oi-view" role="group" aria-label="Strike panel view"><button type="button" className={oiView === 'bars' ? 'on' : ''} aria-pressed={oiView === 'bars'} onClick={() => pickOiView('bars')}>Bars</button><button type="button" className={oiView === 'movie' ? 'on' : ''} aria-pressed={oiView === 'movie'} onClick={() => pickOiView('movie')}>OI movie</button>{embedded && <button type="button" className={oiView === 'fut' ? 'on' : ''} aria-pressed={oiView === 'fut'} onClick={() => pickOiView('fut')}>Futures</button>}</div><span className="muted">{oi ? `${sym} · ${oi.expiry}` : ''}</span><Stamp at={oiStamp?.at} changedAt={oiStamp?.changedAt} /></div>
-          {oiShut ? null : embedded && oiView === 'fut' ? <FutFlow key={sym} name={sym} compact /> : oiView === 'movie' ? <OiMoviePanel key={sym} name={sym} compact /> : oi ? <OiObvBars rows={oi.rows} half={embedded ? 74 : 120} /> : oiErr ? <p className="warn-note small-note" role="status">The option chain of {sym} could not be read: {oiErr} <button className="btn" onClick={() => setAgain((n) => n + 1)}>Try again</button></p> : <p className="muted state-note is-loading">Reading the option chain…</p>}
+          {oiShut ? null : embedded && oiView === 'fut' ? <FutFlow key={sym} name={sym} compact /> : oiView === 'movie' ? <OiMoviePanel key={sym} name={sym} compact /> : oi ? <OiObvBars rows={oi.rows} walls={oi.walls} half={embedded ? 74 : 120} /> : oiErr ? <p className="warn-note small-note" role="status">The option chain of {sym} could not be read: {oiErr} <button className="btn" onClick={() => setAgain((n) => n + 1)}>Try again</button></p> : <p className="muted state-note is-loading">Reading the option chain…</p>}
         </section>
       )}
 

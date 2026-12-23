@@ -30,7 +30,7 @@ export function TopSignal() {
   return (
     <div className="top-signal">
       <span className={`pill ${w === 'PRIME' || w === 'OK' || w === 'MCX OPEN' ? 'ok' : w === 'AVOID' ? 'bad' : ''}`} title="Trading window (09:45 to 11:30 is the best; the first 30 minutes and lunch are avoided). After the NSE close it says MCX OPEN while commodities are still trading.">{w}</span>
-      {sig && <span className={`pill ${t}`} title="Market signal from the composite score">{sig}</span>}
+      {sig && <span className={`pill score-pill ${t}`} title="The composite score. It is one input, not a trade call: each name's card says what to do.">SCORE: {sig}</span>}
     </div>
   );
 }

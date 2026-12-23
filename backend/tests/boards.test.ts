@@ -37,7 +37,8 @@ describe('BoardService', () => {
     expect(b.oi[0]!.cells.map((c) => c.strike)).toEqual([100, 110, 120, 130, 140]);
     expect(b.maxPain[0]!.regime).toBe('Stabilising');
     expect(b.levelProb[0]!.pASO).toBe(60);
-    expect(b.trend.length).toBe(3);
+    expect(b.trend.length).toBe(4);
+    expect(b.trend[3]!.name).toBe('All indices');
     expect(b.trend[0]!.verdict).toContain('BULLISH');
     expect(b.wtc[0]!.netScore).toBe(5);
     expect(b.squeeze.map((x) => x.name)).toEqual(['NIFTY 50']);

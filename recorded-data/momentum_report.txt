@@ -1,0 +1,57 @@
+489 shares, trades from 2021-10-12 to 2026-12-18. Costs of 0.25% per trade taken off.
+
+=== their style: target +2%, stop -4% ===
+                                       trades     won  average  avg win avg loss
+  SCAN                                   8293     61%   -0.59%   +1.79%   -4.28%
+  trend only (above 50 and 200 day)     33376     63%   -0.43%   +1.80%   -4.27%
+  ALL days (no filter)                  73597     64%   -0.40%   +1.81%   -4.29%
+ when NIFTY above its 200-day average:
+  SCAN                                   6811     61%   -0.58%   +1.79%   -4.28%
+  ALL days (no filter)                  52146     64%   -0.41%   +1.80%   -4.28%
+ when NIFTY below its 200-day average:
+  SCAN                                   1482     60%   -0.64%   +1.80%   -4.29%
+  ALL days (no filter)                  21451     64%   -0.39%   +1.83%   -4.32%
+ SCAN minus ALL, average per trade, by year:  2021 -0.27%  2022 -0.20%  2023 -0.30%  2024 -0.09%  2025 -0.16%  2026 -0.21%
+
+=== target +8%, stop -4% ===
+                                       trades     won  average  avg win avg loss
+  SCAN                                   8270     35%   -0.23%   +7.12%   -4.23%
+  trend only (above 50 and 200 day)     33203     37%   -0.13%   +6.91%   -4.19%
+  ALL days (no filter)                  73289     36%   -0.16%   +6.89%   -4.20%
+ when NIFTY above its 200-day average:
+  SCAN                                   6788     35%   -0.20%   +7.12%   -4.23%
+  ALL days (no filter)                  51838     37%   -0.16%   +6.79%   -4.16%
+ when NIFTY below its 200-day average:
+  SCAN                                   1482     35%   -0.33%   +7.11%   -4.26%
+  ALL days (no filter)                  21451     36%   -0.14%   +7.15%   -4.28%
+ SCAN minus ALL, average per trade, by year:  2021 -0.18%  2022 -0.75%  2023 -0.36%  2024 +0.03%  2025 +0.01%  2026 +0.40%
+
+=== no target, stop -8%, 20 days ===
+                                       trades     won  average  avg win avg loss
+  SCAN                                   8205     45%   +1.10%  +10.94%   -6.90%
+  trend only (above 50 and 200 day)     32991     46%   +0.85%   +9.74%   -6.59%
+  ALL days (no filter)                  72815     45%   +0.65%   +9.25%   -6.52%
+ when NIFTY above its 200-day average:
+  SCAN                                   6723     45%   +1.23%  +11.00%   -6.85%
+  ALL days (no filter)                  51364     45%   +0.58%   +9.01%   -6.34%
+ when NIFTY below its 200-day average:
+  SCAN                                   1482     43%   +0.53%  +10.63%   -7.15%
+  ALL days (no filter)                  21451     46%   +0.80%   +9.82%   -6.95%
+ SCAN minus ALL, average per trade, by year:  2021 -0.33%  2022 -0.52%  2023 +0.85%  2024 +0.38%  2025 +0.34%  2026 +0.17%
+
+Shares passing the scan at the close of 2026-12-18: 24
+  GRAPHITE       buy above    873.00   close    868.35   volume 10.2x
+  BLS            buy above    295.01   close    290.20   volume 5.6x
+  CEMPRO         buy above   1408.00   close   1392.80   volume 5.3x
+  POLYMED        buy above   1850.00   close   1834.20   volume 5.2x
+  DOMS           buy above   2562.00   close   2518.40   volume 5.2x
+  BSE            buy above   4328.00   close   4317.10   volume 4.7x
+  ASTERDM        buy above    901.30   close    880.00   volume 4.0x
+  FACT           buy above    824.85   close    815.65   volume 3.7x
+  GRANULES       buy above    904.00   close    872.05   volume 3.6x
+  SUNPHARMA      buy above   2176.00   close   2170.80   volume 3.5x
+  MEDANTA        buy above   1620.00   close   1596.20   volume 3.4x
+  ACE            buy above   1407.00   close   1380.90   volume 2.9x
+  ALKEM          buy above   5441.50   close   5392.50   volume 2.8x
+  HONASA         buy above    581.30   close    572.30   volume 2.4x
+  CIPLA          buy above   1594.90   close   1589.50   volume 2.4x

@@ -54,11 +54,18 @@ export class SessionService {
     }
   }
 
+  /** Kite can send price messages on a closed weekend: on one they count only if the day has a candle (a special session) */
+  private canTrade(days: string[]): boolean {
+    const today = dayOf(this.now());
+    const wd = new Date(`${today}T00:00:00Z`).getUTCDay();
+    return (wd !== 0 && wd !== 6) || days.includes(today);
+  }
+
   nseTicking(): boolean {
-    return this.lastNse > 0 && this.now() - this.lastNse < (this.d.nseQuietMs ?? 90000);
+    return this.lastNse > 0 && this.now() - this.lastNse < (this.d.nseQuietMs ?? 90000) && this.canTrade(this.nseDays);
   }
   mcxTicking(): boolean {
-    return this.lastMcx > 0 && this.now() - this.lastMcx < (this.d.mcxQuietMs ?? 180000);
+    return this.lastMcx > 0 && this.now() - this.lastMcx < (this.d.mcxQuietMs ?? 180000) && this.canTrade(this.mcxDays);
   }
 
   private pick(days: string[], fallback: string): { day: string; source: 'data' | 'calendar' } {

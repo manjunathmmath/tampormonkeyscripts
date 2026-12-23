@@ -41,6 +41,17 @@ describe('session by data, not calendar', () => {
     at('2026-11-24T17:15:00+05:30');
     expect(s.mcxTicking()).toBe(false);
   });
+  it('ignores ticks on a weekend without a candle, but not on a special weekend session', async () => {
+    const sat = '2026-12-19T11:00:00+05:30';
+    const closed = make(sat, ['2026-12-18'], ['2026-12-18']);
+    await closed.s.refresh();
+    closed.s.onTicks([tick(1), tick(9)], Date.parse(sat));
+    expect([closed.s.nseTicking(), closed.s.mcxTicking()]).toEqual([false, false]);
+    const special = make(sat, ['2026-12-19'], []);
+    await special.s.refresh();
+    special.s.onTicks([tick(1)], Date.parse(sat));
+    expect(special.s.nseTicking()).toBe(true);
+  });
   it('keeps the last answer when a read fails', async () => {
     let fail = false;
     const s = new SessionService({ nseToken: () => 1, mcxTokens: () => new Set(), days: async () => { if (fail) throw new Error('down'); return ['2026-11-23']; }, fallback: { nse: () => 'x', mcx: () => 'x' }, now: () => Date.parse('2026-11-24T11:00:00+05:30') });
