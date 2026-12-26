@@ -227,6 +227,7 @@ export interface AppDeps {
   holidayList?: () => { list: { date: string; desc: string }[]; error: string | null };
   /** positional (swing) screener */
   positional?: PositionalControl;
+  sendTelegram?: (text: string) => Promise<{ ok: boolean; why?: string }>;
   swing?: import('../marketdata/swing.js').SwingService;
   /** futures contract curve */
   curve?: CurveControl;
@@ -270,7 +271,6 @@ export interface AppDeps {
   /** the commodity recorder (09:05 to 23:55); the routes take ?session=mcx */
   recorderMcx?: import('../marketdata/recorder.js').Recorder;
   planHealth?: import('../marketdata/planHealth.js').PlanHealthService;
-  tradeNow?: import('../marketdata/tradeNow.js').TradeNowService;
   scorecard?: { view(): Promise<unknown> };
   reaction?: import('../marketdata/reaction.js').ReactionService;
   priceAlerts?: import('../marketdata/priceAlerts.js').PriceAlertService;
@@ -317,7 +317,7 @@ export interface AppDeps {
 
 const PUBLIC = new Set(['/health/ping', '/auth/kite/start', '/auth/kite/callback']);
 /** Paths that belong to the API. Everything else is the frontend (static files and client-side routes), which is public: it holds no data. */
-const API_PREFIXES = ['/swing', '/planhealth', '/tradenow', '/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/journal', '/recorder', '/scorecard', '/reaction', '/pricealerts', '/heatmap', '/insight', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
+const API_PREFIXES = ['/swing', '/planhealth', '/settings', '/commodity', '/commodities', '/refresh', '/progress', '/orderflow', '/positional', '/curve', '/scoreseries', '/data', '/watchlist', '/tracking', '/marks', '/account', '/boards', '/panel', '/overview', '/strikes', '/alerts', '/focus', '/squeeze', '/weightedoi', '/feargreed', '/learn', '/news', '/engine', '/session', '/digest', '/mcxcalc', '/positions', '/journal', '/recorder', '/scorecard', '/reaction', '/pricealerts', '/heatmap', '/insight', '/macro', '/predict', '/combo915', '/signals', '/strength', '/livecontext', '/levels', '/outlook', '/leveldecision', '/finalverdict', '/market', '/verdict', '/levelprob', '/consensus', '/score', '/system', '/oi', '/futures', '/health', '/auth', '/instruments', '/kite', '/feed', '/live', '/scan915', '/chain', '/universe', '/stream'];
 const isApiPath = (p: string): boolean => API_PREFIXES.some((x) => p === x || p.startsWith(x + '/'));
 
 /** Builds the HTTP API. Read-only: there is no route that places or changes an order. */
@@ -893,9 +893,10 @@ export function buildApp(d: AppDeps): FastifyInstance {
     }
   });
 
-  app.get('/positional/names', async (_req, reply) => {
+  app.get('/positional/names', async (req, reply) => {
     if (!d.positional) return reply.code(503).send({ error: 'positional_not_available' });
-    return { names: d.positional.names('dashboard') };
+    const sc = (req.query as { scope?: string }).scope;
+    return { names: d.positional.names(sc === 'all' || sc === 'nifty50' || sc === 'banknifty' || sc === 'mcx' ? sc : 'dashboard') };
   });
 
   app.post('/positional/scan', async (req, reply) => {
@@ -917,6 +918,24 @@ export function buildApp(d: AppDeps): FastifyInstance {
     if (!d.swing) return reply.code(503).send({ error: 'swing_not_available' });
     runBackground(async () => d.swing!.scan()).catch(() => undefined);
     return { ok: true };
+  });
+
+  // sends the text the user chose to their own Telegram chat; long lists go in parts
+  app.post('/positional/telegram', async (req, reply) => {
+    if (!d.sendTelegram) return reply.code(503).send({ error: 'telegram_not_available' });
+    const text = String((req.body as { text?: unknown } | undefined)?.text ?? '').slice(0, 14000).trim();
+    if (!text) return reply.code(400).send({ error: 'nothing to send' });
+    const parts: string[] = [''];
+    for (const line of text.split('\n')) {
+      const last = parts[parts.length - 1]!;
+      if (last && last.length + line.length + 1 > 3500) parts.push(line);
+      else parts[parts.length - 1] = last ? `${last}\n${line}` : line;
+    }
+    for (const part of parts) {
+      const r = await d.sendTelegram(part);
+      if (!r.ok) return reply.code(502).send({ error: r.why ?? 'Telegram did not accept the message' });
+    }
+    return { ok: true, parts: parts.length };
   });
 
   app.post('/positional/stop', async (_req, reply) => {
@@ -1200,37 +1219,11 @@ export function buildApp(d: AppDeps): FastifyInstance {
     return { rows: await d.insights.radar(names, dayFor, asOf) };
   });
 
-  // is the plan still behaving? and "I'm in" / "I'm out" for your own entry
+  // is the plan still behaving?
   app.get('/planhealth', async (req, reply) => {
     if (!d.planHealth) return reply.code(503).send({ error: 'plan_health_not_available' });
     const name = (req.query as { name?: string }).name;
     return name ? { view: d.planHealth.view(name) } : { items: d.planHealth.all() };
-  });
-  // the one instruction for an index and the record of its calls
-  app.get('/tradenow', async (req, reply) => {
-    if (!d.tradeNow) return reply.code(503).send({ error: 'trade_now_not_available' });
-    const name = (req.query as { name?: string }).name;
-    if (!name) return reply.code(400).send({ error: 'name is required' });
-    return d.tradeNow.view(name);
-  });
-  app.post('/planhealth/position', async (req, reply) => {
-    if (!d.planHealth) return reply.code(503).send({ error: 'plan_health_not_available' });
-    const b = (req.body ?? {}) as { name?: string; price?: number; levels?: { long?: boolean; stop?: number; t1?: number } };
-    if (!b.name) return reply.code(400).send({ error: 'name is required' });
-    const l = b.levels;
-    const levels = l && typeof l.long === 'boolean' && Number(l.stop) > 0 && Number(l.t1) > 0 ? { long: l.long, stop: Number(l.stop), t1: Number(l.t1) } : undefined;
-    try {
-      return { position: await d.planHealth.enter(b.name, Number(b.price) || undefined, levels) };
-    } catch (e) {
-      return reply.code(409).send({ error: (e as Error).message });
-    }
-  });
-  app.delete('/planhealth/position', async (req, reply) => {
-    if (!d.planHealth) return reply.code(503).send({ error: 'plan_health_not_available' });
-    const name = (req.query as { name?: string }).name;
-    if (!name) return reply.code(400).send({ error: 'name is required' });
-    await d.planHealth.leave(name);
-    return { ok: true };
   });
   app.get('/alerts', async (req, reply) => {
     if (!d.alerts) return reply.code(503).send({ error: 'alerts_not_available' });

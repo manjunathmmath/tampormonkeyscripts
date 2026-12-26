@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, ApiError, type ScanItem, type ScanState, type Zone } from '../api';
 import { Icon } from '../components/Icon';
+import { PosDetails, posTone, type Row as PosRow } from '../components/PosChip';
+import { useLive } from './DashboardPanels';
 import { Sheet } from '../components/Sheet';
 import { nf, nfi, prettyDay, prevWeekday, nextWeekday, signed, tone, tradingDayNow } from '../lib/format';
 import { usePoll } from '../lib/hooks';
@@ -71,6 +73,9 @@ export function Scanner({ go }: { go: (p: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // the positional screener's last scan: a line on each card, the full read in the panel a card opens
+  const pos = useLive<{ rows?: PosRow[]; day?: string; asOf?: string | null }>('/positional', 120000).data;
+  const posBy = useMemo(() => new Map((pos?.rows ?? []).map((r) => [r.name, r])), [pos]);
 
   const load = useCallback(async (d: string) => {
     try {
@@ -251,6 +256,15 @@ export function Scanner({ go }: { go: (p: string) => void }) {
                         </span>
                         <span className="tile-px num">{nfi(i.close)}</span>
                         <Gauge i={i} />
+                        {(() => {
+                          const r = posBy.get(n);
+                          if (!r) return null;
+                          return (
+                            <span className={`tile-pos ${posTone(r)}`} title="Positional screener, from daily candles">
+                              {r.verdict.replace(/\s*\(.*$/, '')}{r.since ? ` · ${(r.since.label ?? '').toLowerCase()}` : ''}
+                            </span>
+                          );
+                        })()}
                       </button>
                     );
                   })}
@@ -295,6 +309,16 @@ export function Scanner({ go }: { go: (p: string) => void }) {
             </div>
             <Ladder i={it} />
             {(it.ast == null || it.bst == null) && <p className="note">AST and BST are not available for this name. NSE gives it a single strike step, and the existing app cannot build the second level from it.</p>}
+            {(() => {
+              const r = posBy.get(open);
+              return r ? (
+                <div className="sheet-pos">
+                  <b>Positional screener (daily candles){pos?.day ? ` · scan of ${pos.day}` : ''}</b>
+                  <span className={posTone(r)}>{r.verdict}{r.convictionPct != null ? ` · conviction ${r.convictionPct}%` : ''}</span>
+                  <PosDetails r={r} day={pos?.day} asOf={pos?.asOf} />
+                </div>
+              ) : <p className="note">{open} is not in the last positional scan. Run the scan on the Positional Screener to see its verdict here.</p>;
+            })()}
             {!it.stepKnown && <p className="note warn">No strike step found for this name. The 100 / 100 placeholder was used, so these levels are probably wrong.</p>}
             <button className="btn wide" onClick={() => { try { localStorage.setItem('groot.focus', open); } catch { /* ignore */ } go('focus'); }}>
               <Icon name="focus" size={16} />

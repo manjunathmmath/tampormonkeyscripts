@@ -16,6 +16,8 @@ import type { ScoreResult } from './score.js';
 type Req = { name: string; day: string; asOf?: string };
 
 export interface DecisionDeps {
+  /** commodities are judged on their own: no stock-market signal, breadth, index partner or index expiry */
+  isCommodity?: (name: string) => boolean;
   score: { load(r: Req): Promise<ScoreResult> };
   market: { load(r: { day: string; asOf?: string }): Promise<MarketResult> };
   levelProb: { load(r: Req): Promise<LevelProbResult> };
@@ -90,7 +92,8 @@ export class DecisionService {
 
   async levelDecision(req: Req): Promise<LevelDecisionResult> {
     const { name, day, asOf } = req;
-    const partner = PARTNER[name] ?? 'NIFTY 50';
+    const own = this.d.isCommodity?.(name) ?? false;
+    const partner = own ? name : PARTNER[name] ?? 'NIFTY 50';
     const [score, partnerScore, mkt, lp, cons, chain, fut] = await Promise.all([
       this.d.score.load(req),
       this.d.score.load({ ...req, name: partner }).catch(() => null),
@@ -130,15 +133,16 @@ export class DecisionService {
         componentsCheck(direction, mkt.parts.component.nifty50),
         ivSkewCheck(score.score.iv_skew, direction),
       ];
-      const t = tally(checks);
+      // the two index-breadth checks and the Nifty component check say nothing about gold or crude
+      const t = tally(own ? [checks[0]!, checks[1]!, checks[2]!, checks[5]!, checks[7]!] : checks);
       const dz = !!cons.deadZoneBand && !cons.deadZoneBand.broken;
       const decision = levelDecision(
         {
           side: s, level, stopLevel: stop, tallyConf: t.conf, tallyTotal: t.total, name, spot, pc, nowMin,
-          signal: mkt.signal, score: mkt.score,
-          fut: score.futures?.dir ?? 0, futBank: partnerScore?.futures?.dir ?? 0,
+          signal: own ? null : mkt.signal, score: own ? null : mkt.score, noMarket: own,
+          fut: score.futures?.dir ?? 0, futBank: own ? 0 : partnerScore?.futures?.dir ?? 0,
           remark: score.futures?.remark ?? '', partnerRemark: partnerScore?.futures?.remark ?? '',
-          squeezeNames: squeezeNames(buy),
+          squeezeNames: own ? [] : squeezeNames(buy),
           pLevel: lp.ok ? (buy ? lp.pBSO : lp.pASO) : null,
           deadZone: dz,
           history: level ? levelHistory(chain.spotCandles as never, level, buy) : null,
@@ -164,7 +168,8 @@ export class DecisionService {
   /** The Final Verdict of an index. Adds the expiry-day caution and, from the cached study, where today's squeeze leg sits among past legs. */
   async finalVerdict(req: Req): Promise<FinalVerdict & { name: string; day: string; asOf: string | null; marketSignal: string; unavailable: string[] }> {
     const { name, day, asOf } = req;
-    const partner = PARTNER[name] ?? 'NIFTY 50';
+    const own = this.d.isCommodity?.(name) ?? false;
+    const partner = own ? name : PARTNER[name] ?? 'NIFTY 50';
     const [ld, cn, cb, mkt] = await Promise.all([this.levelDecision(req), this.d.consensus.load(req), this.d.consensus.load({ ...req, name: partner }), this.market(day, asOf)]);
     const toFv = (c: ConsensusResult): FvConsensus => ({
       outcome: c.outcome, net: c.net, agree: c.agree, voting: c.voting, thin: c.thin, dzConflict: c.dzConflict,
@@ -189,8 +194,8 @@ export class DecisionService {
       name,
       consensus: toFv(cn),
       partner: toFv(cb),
-      signal: mkt.signal,
-      score: mkt.score,
+      signal: own ? null : mkt.signal,
+      score: own ? null : mkt.score,
       strat,
       decisionFor: (s) => (s === 'support' ? ld.support.decision : ld.resistance.decision),
       spot: cn.score.trend?.ltp ?? null,
@@ -198,7 +203,7 @@ export class DecisionService {
       bso: ld.levels.bso,
       squeezeHeadsUp: (dN) => {
         const up = dN > 0;
-        const names = sq.filter((x) => x.remark === (up ? 'SHOT_COVERING' : 'LONG_UNWINDING')).map((x) => x.n);
+        const names = (own ? [] : sq).filter((x) => x.remark === (up ? 'SHOT_COVERING' : 'LONG_UNWINDING')).map((x) => x.n);
         return names.length ? names.map((n) => `${n}${up ? ' short covering' : ' long unwinding'} is active${extras[`${n}|${up ? 1 : 0}`] ?? ''}`).join('; ') + '.' : null;
       },
     });
@@ -206,7 +211,7 @@ export class DecisionService {
     if (this.d.liveContext && (v.call === 'LONG' || v.call === 'SHORT')) lx = await this.d.liveContext(name, v.dir, req).catch(() => null);
     applyLiveContext(v, lx);
     // expiry day: an index whose options expire today (context only, never changes the call)
-    const ex = this.d.expiryDay?.(day) ?? [];
+    const ex = own ? [] : this.d.expiryDay?.(day) ?? [];
     if (ex.length && this.d.expiryInput) {
       if (!ex.includes(name)) {
         // another index expires today: the full paragraph belongs to that index's own verdict, here a single line
@@ -222,7 +227,7 @@ export class DecisionService {
         v.warn.push(expiryWarning(ex, lines));
       }
     }
-    return { ...v, name, day, asOf: asOf ?? null, marketSignal: mkt.signal.signal, unavailable: [] };
+    return { ...v, name, day, asOf: asOf ?? null, marketSignal: own ? '' : mkt.signal.signal, unavailable: [] };
   }
 
   /** today's 9:15 plan from the NIFTY 50 - SENSEX - BANK NIFTY combo (the 9:15 zones of the scan) */

@@ -1,3 +1,4 @@
+import { bounceOdds, type Bounce } from '../engine/bounce.js';
 import { swingRule, type Rule } from '../engine/swingRule.js';
 import type { KeyValueStore } from '../store/fileStore.js';
 import type { Candle } from '../kite/client.js';
@@ -32,6 +33,9 @@ export interface PositionalRow extends Setup {
   name: string;
   /** the price-only rating with its own record (engine/swingRule) */
   swing?: Rule | null;
+  bounce?: Bounce | null;
+  /** the instrument the daily candles came from, for a chart link */
+  token?: number;
   stats: DayStats | null;
   since: Since | null;
   est?: Estimates | null;
@@ -167,7 +171,7 @@ export class PositionalService {
     } catch {
       since = null;
     }
-    const row: PositionalRow = { ...setup, name, stats, since, tradeable: false, swing: swingRule(candles, nifty.closes) };
+    const row: PositionalRow = { ...setup, name, stats, since, tradeable: false, swing: swingRule(candles, nifty.closes), bounce: bounceOdds(candles), token };
     if (since && row.entry != null && row.convictionPct != null && row.convictionPct >= IDEA_WATCH_MIN_CONV) {
       try {
         row.est = viewEstimates({ ...row, since }, candles, nifty.closes);

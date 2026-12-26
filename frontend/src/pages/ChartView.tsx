@@ -1,7 +1,7 @@
 import { Icon } from '../components/Icon';
 import { Info } from '../components/Info';
 import { IconButton } from '../components/IconButton';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type ScanState } from '../api';
 import { asOfQuery, nf, signed, tradingDayNow } from '../lib/format';
 import { useRefresh } from '../lib/refresh';
@@ -41,11 +41,11 @@ const BUILT_IN: ChartSet[] = [
   { label: 'MCX', names: ['GOLDM', 'SILVERM', 'CRUDEOILM', 'NATGASMINI'] },
 ];
 const ZONES = ['AST', 'ASO', 'B/W', 'BSO', 'BST'] as const;
-const NONE: Layers = { levels: false, walls: false, flow: false, range: false, dead: false, zones: false, trade: false, prob: false, react: false, fut: false, score: false, events: false, futpanel: false };
+const NONE: Layers = { levels: false, walls: false, flow: false, range: false, dead: false, zones: false, trade: false, prob: false, react: false, fut: false, score: false, events: false, futpanel: false, profile: false, vwap: false, prevday: false, obv: false };
 const PRESETS: Record<Preset, Layers> = {
   Clean: { ...NONE, levels: true },
   Standard: { ...NONE, levels: true, walls: true, range: true, dead: true, zones: true, trade: true, prob: true, react: true },
-  Full: { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, react: true, fut: true, score: true, events: true, futpanel: true },
+  Full: { levels: true, walls: true, flow: true, range: true, dead: true, zones: true, trade: true, prob: true, react: true, fut: true, score: true, events: true, futpanel: true, profile: true, vwap: true, prevday: true, obv: true },
 };
 
 const rd = <T,>(k: string, d: T): T => {
@@ -267,11 +267,14 @@ export function PositionalTab({ name }: { name: string }) {
 }
 
 /** The Chart View of the old dashboard: 1, 2, 3, 4 or 6 charts at once, the 9:15 board with the Trade Focus marks and pinned names, view presets and an inspector with the gates, plan, levels, agreement and positional read of the selected chart. */
-export function ChartView({ name, day, go, dark }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean }) {
+export interface Slot { current: string; pick: (name: string) => void }
+export function ChartView({ name, day, go, dark, list, below }: { name: string | null; day: string | null; go: (p: string) => void; dark: boolean; list?: (s: Slot) => ReactNode; below?: (s: Slot) => ReactNode }) {
+  // the Terminal is this screen with its own list of names on the left; it remembers its own charts
+  const own = list ? '.desk' : '';
   const { refresh } = useRefresh();
   const narrow = typeof window !== 'undefined' && window.innerWidth < 900;
-  const [layout, setLayout] = useState<number>(() => (narrow ? 1 : rd(LAYOUT_KEY, 1)));
-  const [panes, setPanes] = useState<string[]>(() => rd(PANES_KEY, DEFAULT_PANES));
+  const [layout, setLayout] = useState<number>(() => (narrow ? 1 : rd(LAYOUT_KEY + own, 1)));
+  const [panes, setPanes] = useState<string[]>(() => rd(PANES_KEY + own, DEFAULT_PANES));
   const [act, setAct] = useState(0);
   const [layers, setLayers] = useState<Layers>(() => ({ ...PRESETS.Standard, ...rd<Partial<Layers>>(LAYERS_KEY, {}) }));
   // a wide, tall window docks the side panels and fills the height; anything smaller (a laptop, an iPad) gives the charts the room and opens the panels as drawers
@@ -315,7 +318,7 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
     setPanes((p) => {
       const n = [...p];
       n[act] = name;
-      wr(PANES_KEY, n);
+      wr(PANES_KEY + own, n);
       return n;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -327,21 +330,21 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
   const preset = useMemo(() => (Object.keys(PRESETS) as Preset[]).find((k) => JSON.stringify(PRESETS[k]) === JSON.stringify(layers)) ?? null, [layers]);
   const pickLayout = (n: number): void => {
     setLayout(n);
-    wr(LAYOUT_KEY, n);
+    wr(LAYOUT_KEY + own, n);
     setAct((a) => Math.min(a, n - 1));
   };
   const setName = (i: number, n: string): void =>
     setPanes((p) => {
       const nx = [...p];
       nx[i] = n;
-      wr(PANES_KEY, nx);
+      wr(PANES_KEY + own, nx);
       return nx;
     });
   // a preset fills the first charts and sets how many are shown; the other panes keep their names
   const pickSet = (names: string[]): void => {
     setPanes((p) => {
       const nx = [...names, ...p.slice(names.length)];
-      wr(PANES_KEY, nx);
+      wr(PANES_KEY + own, nx);
       return nx;
     });
     pickLayout(names.length);
@@ -411,7 +414,7 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
     return () => window.removeEventListener('resize', put);
   });
   return (
-    <div ref={root} className={`chartview compact stacked cockpit${full ? ' full' : ''}`}>
+    <div ref={root} className={`chartview compact stacked cockpit${full ? ' full' : ''}${list ? ' with-list' : ''}`}>
       <div className="cv-bar">
         <div className="seg" role="group" aria-label="Charts">
           <span className="seg-l">Charts</span>
@@ -435,15 +438,16 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
             </div>
           )}
         </div>
-        <IconButton icon="board" label="9:15 board" on={board} onClick={toggleBoard} />
+        {!list && <IconButton icon="board" label="9:15 board" on={board} onClick={toggleBoard} />}
         <IconButton icon="expand" label={full ? 'Leave full screen (Esc)' : 'Full screen charts'} on={full} onClick={() => setFull(!full)} />
         <IconButton icon="refresh" label="Refresh all charts" onClick={() => void refresh()} />
         <span className="cv-about"><Info k="chart view" />{marks[cur] && <small title="Trade Focus of the selected chart">{cur}: {marks[cur]!.call}{marks[cur]!.conf ? ` (${marks[cur]!.conf})` : ''}</small>}</span>
       </div>
       <TradeTicket names={panes.slice(0, layout)} />
       <div className="cv-body">
-        {!wide && drawer && <div className="cv-backdrop" onClick={() => setDrawer(false)} aria-hidden="true" />}
-        {board && <Board onPick={(n) => { setName(act, n); if (!docked) setDrawer(false); }} current={cur} marks={marks} setMarks={setMarks} narrow={narrow} />}
+        {list?.({ current: cur, pick: (n) => setName(act, n) })}
+        {!list && !wide && drawer && <div className="cv-backdrop" onClick={() => setDrawer(false)} aria-hidden="true" />}
+        {!list && board && <Board onPick={(n) => { setName(act, n); if (!docked) setDrawer(false); }} current={cur} marks={marks} setMarks={setMarks} narrow={narrow} />}
         <div className="cv-main">
         <div className={`cv-grid${layout === 3 && cols === 2 ? ' odd' : ''}${cols > 1 ? ' aligned' : ''}`} ref={gridRef} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ['--cvh' as string]: `max(${narrow ? 300 : 280}px, calc((100dvh - ${narrow ? 300 : 260}px) / ${Math.ceil(layout / cols)}))` }}>
           {panes.slice(0, layout).map((n, i) => (
@@ -453,6 +457,7 @@ export function ChartView({ name, day, go, dark }: { name: string | null; day: s
           ))}
         </div>
         <CompareTable names={panes.slice(0, layout)} rules={(n) => <RulesCard name={n} />} />
+        {below?.({ current: cur, pick: (n) => setName(act, n) })}
         </div>
       </div>
     </div>

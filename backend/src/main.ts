@@ -12,7 +12,6 @@ import { InsightService } from './marketdata/insights.js';
 import { DailyViewService } from './marketdata/dailyView.js';
 import { EntryOddsService } from './marketdata/entryOdds.js';
 import { PlanHealthService } from './marketdata/planHealth.js';
-import { TradeNowService } from './marketdata/tradeNow.js';
 import { PlanScreenService } from './marketdata/planScreen.js';
 import { IndexSyncService } from './marketdata/indexSync.js';
 import { TimelineService } from './marketdata/timeline.js';
@@ -281,6 +280,7 @@ async function main(): Promise<void> {
   };
   const decisions = new DecisionService({
     roomMult: () => settings.num('level_room_mult') ?? 1.5,
+    isCommodity: (n) => isCommodity(book, n),
     score, market, levelProb, consensus: consensusSvc, oi, futures, liveContext: liveCtx,
     expiryDay,
     expiryInput: async (n, r) => {
@@ -515,19 +515,7 @@ async function main(): Promise<void> {
     levels: async (name, day) => (await outlookSvc.levels({ name, day }))?.zones.map((z) => z.price) ?? [],
     raise: (x) => void alertSvc.push(x),
   });
-  setInterval(() => void (tokens.validToken() && book ? planHealthSvc.tick() : Promise.resolve()).catch((e: Error) => log.warn({ err: { message: e.message } }, 'plan health failed')), 30_000).unref();
-  // one instruction per index on the chart, with every call it gives written down
-  const tradeNowSvc = new TradeNowService({
-    plan: async (name, day) => (await outlookSvc.plan({ name, day })) as never,
-    lean: async (name, day) => { const c = await consensusSvc.load({ name, day }); return /LONG/.test(c.outcome) ? 1 : /SHORT/.test(c.outcome) ? -1 : 0; },
-    futures: async (name, day) => (await futures.load({ name, day })).dir ?? 0,
-    candles: async (name, day) => (universe[name] ? history.candles({ token: universe[name]!, interval: '5minute', from: day, to: day }) : []),
-    // a day pinned in Settings is a replay: nothing is recorded then
-    open: () => sessionSvc.nseTicking() && ((settings.get('current_day_date') as string) || sessionSvc.nseDay()) === new Date(Date.now() + 19800000).toISOString().slice(0, 10),
-    store,
-    raise: (x) => void alertSvc.push(x),
-  });
-  setInterval(() => void (tokens.validToken() && book ? tradeNowSvc.tick() : Promise.resolve()).catch((e: Error) => log.warn({ err: { message: e.message } }, 'trade now failed')), 30_000).unref();
+  setInterval(() => void (tokens.validToken() && book ? runBackground(() => planHealthSvc.tick()) : Promise.resolve()).catch((e: Error) => log.warn({ err: { message: e.message } }, 'plan health failed')), 30_000).unref();
   // ── your own price levels, checked against the live feed ──
   const priceAlerts = new PriceAlertService({
     store,
@@ -942,9 +930,9 @@ async function main(): Promise<void> {
   });
   setInterval(() => void recorder.tick().catch((e: Error) => log.warn({ err: { message: e.message } }, 'recorder tick failed')), 20_000).unref();
   const app = buildApp({
+    sendTelegram,
     scorecard: scorecardSvc,
     planHealth: planHealthSvc,
-    tradeNow: tradeNowSvc,
     recorderMcx,
     indexOdds: indexOddsSvc,
     futFlow: futFlowSvc,

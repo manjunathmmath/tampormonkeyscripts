@@ -6,6 +6,7 @@ import { IconButton } from '../components/IconButton';
 import { PosDetails, type Row as PosRow } from '../components/PosChip';
 import { TrackBell } from '../components/TrackBell';
 import { WeightedPositional } from '../components/WeightedPositional';
+import { PositionalTable } from '../components/PositionalTable';
 
 export interface PRow {
   name: string;
@@ -30,6 +31,7 @@ export interface PRow {
   exitCriteria?: string;
   at?: number;
   swing?: SwingRule | null;
+  bounce?: { kind: 'bounce' | 'pullback'; pct: number | null; n: number; allPct: number | null; allN: number } | null;
 }
 export interface Tally { n: number; target: number; stop: number; sumR: number }
 export interface SwingRule { call: 'BUY' | 'WAIT_BUY' | 'SELL' | 'WAIT_SELL' | 'NONE'; entry: number | null; stop: number | null; target: number | null; from50: number | null; rule: Tally; any: Tally; timing?: Record<'EARLY' | 'MID' | 'LATE' | 'NOT', Tally> }
@@ -130,8 +132,8 @@ export function Positional({ go }: { go: (p: string) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [view, setView] = useState<'list' | 'weights'>(() => read('view', 'list'));
-  useEffect(() => save('view', view), [view]);
+  const [view, setView] = useState<'table' | 'list' | 'weights'>(() => read('view2', 'table'));
+  useEffect(() => save('view2', view), [view]);
   useEffect(() => save('scope', scope), [scope]);
   useEffect(() => save('sort2', sort), [sort]);
 
@@ -166,6 +168,29 @@ export function Positional({ go }: { go: (p: string) => void }) {
   const stop = (): Promise<unknown> => api('/positional/stop', { method: 'POST', body: {} }).catch(() => undefined);
 
   const rowsAll = scanned ? s.rows : [];
+  const [one, setOne] = useState('');
+  const [known, setKnown] = useState<string[]>([]);
+  useEffect(() => { api<{ names: string[] }>('/positional/names?scope=all').then((r) => setKnown(r.names)).catch(() => undefined); }, []);
+  const addOne = (): void => {
+    const n = one.trim().toUpperCase();
+    if (!n) return;
+    if (known.length && !known.includes(n)) { setMsg(`${n} is not a name the screener knows. Pick one from the list.`); return; }
+    setOne('');
+    void start([n], null, n, false);
+  };
+  // choosing names: the scope's list with some taken out
+  const [picking, setPicking] = useState<string[] | null>(null);
+  const [out, setOut] = useState<string[]>([]);
+  const choose = async (): Promise<void> => {
+    if (picking) { setPicking(null); return; }
+    setOut([]);
+    try {
+      setPicking(scopeNames(scope) ?? (await api<{ names: string[] }>(`/positional/names?scope=${scope}`)).names);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  };
+  useEffect(() => setPicking(null), [scope]);
   // results of an earlier trading day are old: a short list is read again by itself, a long one waits for the button
   const today = dayFor('NIFTY 50');
   const old = scanned && !!s.day && s.day < today && !getSnapshot();
@@ -250,7 +275,8 @@ export function Positional({ go }: { go: (p: string) => void }) {
           <p className="sub">Swing trades from daily prices{s && !s.state && s.day ? ` · data as of ${s.day}` : ''}{oldest ? ` · read ${when(oldest)}` : ''}</p>
         </div>
         <div className="seg" role="group" aria-label="View">
-          <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>List</button>
+          <button className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>Full table</button>
+          <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>Swing rule</button>
           <button className={view === 'weights' ? 'on' : ''} onClick={() => setView('weights')}>Index weights</button>
         </div>
       </header>
@@ -267,6 +293,23 @@ export function Positional({ go }: { go: (p: string) => void }) {
           {running && <IconButton icon="stop" label="Stop the scan" tone="dn" onClick={() => void stop()} />}
           {scanned && s.rows.length > 0 && <IconButton icon="refresh" label={`Re-scan the ${s.rows.length} names shown`} disabled={!!busy || running} onClick={() => void start(s.rows.map((r) => r.name), null, 'rescan', true)} />}
         </div>
+        <div className="pos-add">
+          <input list="pos-names" value={one} placeholder="Add a stock…" aria-label="Scan one stock" onChange={(e) => setOne(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addOne()} />
+          <datalist id="pos-names">{known.map((n) => <option key={n} value={n} />)}</datalist>
+          <button className="btn" disabled={!one.trim() || !!busy || running} onClick={addOne}>Scan it</button>
+          <button className={`chip ${picking ? 'on' : ''}`} onClick={() => void choose()}>Choose names</button>
+        </div>
+        {picking && (
+          <div className="pos-pick">
+            <div className="pos-add">
+              <span className="small-note">{picking.length - out.length} of {picking.length} ticked</span>
+              <button className="chip" onClick={() => setOut([])}>All</button>
+              <button className="chip" onClick={() => setOut(picking)}>None</button>
+              <button className="btn primary" disabled={out.length === picking.length || !!busy || running} onClick={() => { const names = picking.filter((n) => !out.includes(n)); setPicking(null); void start(names, null, 'picked', true); }}>Scan the ticked</button>
+            </div>
+            <div className="pos-pick-list">{picking.map((n) => <label key={n}><input type="checkbox" checked={!out.includes(n)} onChange={() => setOut(out.includes(n) ? out.filter((x) => x !== n) : [...out, n])} /> {n}</label>)}</div>
+          </div>
+        )}
         {running && (
           <div className="pos-prog" role="status">
             <div className="bar"><i style={{ width: `${s.total ? (s.done / s.total) * 100 : 0}%` }} /></div>
@@ -282,6 +325,8 @@ export function Positional({ go }: { go: (p: string) => void }) {
         <Loading what="the screener" err={err} />
       ) : !scanned ? (
         <p className="muted state-note">Not scanned yet. Pick what to scan above and press Scan.</p>
+      ) : view === 'table' ? (
+        <PositionalTable rows={rowsAll} market={s.market} day={s.day ?? today} busy={!!busy || running} onScan={(n) => void start([n], null, n, false)} go={go} dayFor={dayFor} />
       ) : (
         <>
           {unrated > 0 && !running && <p className="banner">{unrated} names were read before this rating existed. Press the re-scan button to rate them.</p>}

@@ -168,8 +168,18 @@ export function OiObvBars({ rows, half = 120, walls, name, spot }: { rows: OiStr
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // on a narrow screen the chart scrolls sideways: open it with the at-the-money strike in the middle
+  const wrap = useRef<HTMLDivElement>(null);
+  const atm = rows.findIndex((r) => r.atm);
+  const atmStrike = rows[atm]?.strike;
+  useEffect(() => {
+    const el = wrap.current;
+    if (el && atm >= 0 && el.scrollWidth > el.clientWidth) el.scrollLeft = (el.scrollWidth * (atm + 0.5)) / rows.length - el.clientWidth / 2;
+  }, [w, atmStrike, rows.length]);
   if (!rows.length) return <p className="muted">No option chain rows yet.</p>;
-  const colW = Math.max(34, Math.min(92, (w || 360) / rows.length));
+  // never narrower than the strike number under it, or the numbers run into each other
+  const minW = Math.max(34, Math.max(...rows.map((r) => r.strike.length)) * 7 + 6);
+  const colW = Math.max(minW, Math.min(92, (w || 360) / rows.length));
   const W = rows.length * colW;
   const H = half;
   const height = H * 2 + 44;
@@ -189,7 +199,7 @@ export function OiObvBars({ rows, half = 120, walls, name, spot }: { rows: OiStr
       {name && want.length > 0 && <ReachFetch name={name} prices={want} onData={setReach} />}
       {at >= 0 && open && <Story s={strikeStory(rows[at]!, rows)} at={open} pinned={pin != null} onClose={() => { setPin(null); setOver(null); }} chance={(() => { const c = chanceFor(at); return c ? `Chance price trades ${c.up ? 'up' : 'down'} to ${rows[at]!.strike} today: ${c.pct}%. On ${c.n} past days at this time, that share travelled this far ${c.up ? 'up' : 'down'} before the close. A past frequency, not a forecast.` : null; })()} />}
       <div className="ob-legend" title="Solid bar = built up, faded = reduced, shaded column = at the money. R = resistance wall, S = support wall (dashed = the second one). Point at or tap a strike for what it means."><span><i className="ob-ce" /> Calls</span><span><i className="ob-pe" /> Puts</span><span className="muted">R resistance · S support · tap a strike for its meaning</span></div>
-      <div className="ob-wrap">
+      <div className="ob-wrap" ref={wrap}>
         <svg className="ob" viewBox={`0 0 ${W} ${height}`} width={Math.max(W, w || W)} height={height} role="group" aria-label="Open interest change and OBV by strike">
           <Panel title="OI CHANGE" rows={rows} ce={(r) => num(r.chgCE)} pe={(r) => num(r.chgPE)} h={H} colW={colW} marks={marks} />
           <g transform={`translate(0 ${H + 2})`}>

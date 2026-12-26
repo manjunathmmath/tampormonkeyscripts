@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowOf, groupRead, leanOf, type Read } from './oiGroup';
+import { flowOf, groupRead, leanOf, type Read, aroundAtm } from './oiGroup';
 
 const r = (score: number | null, weight: number | null = null, changePct: number | null = null): Read => ({ name: 'x', score, weight, changePct });
 
@@ -30,5 +30,14 @@ describe('calls against puts', () => {
     const f = flowOf([row('1', '9', 20, -5)]);
     expect([f.oiLean, f.obvLean]).toEqual([1, 1]);
     expect(flowOf([]).oiLean).toBe(0);
+  });
+});
+
+describe('aroundAtm', () => {
+  it('puts the at-the-money strike in the middle and leaves gaps where there is no strike', () => {
+    const r = (strike: string, atm = false) => ({ strike, atm, chgCE: '1', chgPE: '-2', obvCE: 3, obvPE: null });
+    const s = aroundAtm([r('200', true), r('100'), r('300')]);
+    expect(s.map((x) => x?.strike ?? null)).toEqual([null, null, '100', '200', '300', null, null]);
+    expect(s[3]!.chgPE).toBe(-2);
   });
 });

@@ -67,33 +67,4 @@ describe('plan health service', () => {
     expect(t.raised).toEqual(['🟠 NIFTY 50: GOING AGAINST YOU']);
     expect(t.svc.view('NIFTY 50')!.events).toHaveLength(1);
   });
-  it('does not bring back a position left while a pass was reading', async () => {
-    const mem = new Map<string, unknown>();
-    let leaveNow = false;
-    const svc: PlanHealthService = new PlanHealthService({
-      names: () => [{ name: 'NIFTY 50', mcx: false }],
-      plan: async () => ({ ok: true, spot: 990, plan: { long: false, entryPx: 1000, stop: 1100, t1: { price: 800 } } }),
-      lean: async () => -1,
-      futures: async () => 0,
-      candles: async () => [],
-      levels: async () => { if (leaveNow) { leaveNow = false; await svc.leave('NIFTY 50'); } return []; },
-      store: { get: <T,>(k: string) => mem.get(k) as T | undefined, set: <T,>(k: string, v: T) => void mem.set(k, v), delete: (k: string) => void mem.delete(k) },
-      raise: () => undefined,
-      now: () => Date.parse('2026-12-21T11:00:00+05:30'),
-    });
-    await svc.enter('NIFTY 50', 995);
-    leaveNow = true;
-    await svc.tick();
-    expect(mem.get('health.pos')).toEqual({});
-    expect(svc.view('NIFTY 50')!.mine).toBe(false);
-  });
-  it('follows your own entry after "I\'m in", and stops after "I\'m out"', async () => {
-    const t = make([990, 1101]);
-    await t.svc.enter('NIFTY 50', 995);
-    await t.step();
-    await t.step();
-    expect(t.raised).toContain('❌ NIFTY 50: STOPPED');
-    await t.svc.leave('NIFTY 50');
-    expect(t.svc.view('NIFTY 50')!.mine).toBe(false);
-  });
 });

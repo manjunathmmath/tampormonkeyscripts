@@ -80,3 +80,26 @@ describe('decision service', () => {
     expect(none.warn.some((x) => x.startsWith('Expiry day'))).toBe(false);
   });
 });
+
+describe('commodities stand on their own', () => {
+  it("a guard on the stock market does not block gold, but still blocks Nifty", async () => {
+    const guarded = { ...(market as object), signal: { signal: 'NO TRADE', reason: 'NIFTY past VIXL', tradeSignal: { outcome: 'Buy', level: '' } } } as never;
+    const svc = new DecisionService({
+      isCommodity: (n) => n === 'GOLDM',
+      score: { load: async () => score('ASO') },
+      market: { load: async () => guarded },
+      levelProb: { load: async () => ({ ok: true, netDir: 0.5, pASO: 80, pBSO: 20 }) as never },
+      consensus: { load: async () => cons('GO LONG') },
+      oi: { chainRaw: async () => ({ rows: [], spotCandles: [] }) },
+      futures: { load: async () => ({ vwapPrice: 24020 }) as never },
+      expiryDay: () => ['NIFTY 50'],
+      now: () => Date.parse(`${D}T10:00:00+05:30`),
+    });
+    expect((await svc.finalVerdict({ name: 'NIFTY 50', day: D })).headline).toBe('NO TRADE — market guard');
+    const g = await svc.finalVerdict({ name: 'GOLDM', day: D });
+    expect(g.headline).not.toContain('market guard');
+    expect(g.warn.join(' ')).not.toContain('Expiry day');
+    const l = await svc.levelDecision({ name: 'GOLDM', day: D });
+    expect(JSON.stringify([l.support.decision, l.resistance.decision])).not.toMatch(/market guard|composite signal/);
+  });
+});

@@ -64,31 +64,6 @@ export class PlanHealthService {
     return Object.fromEntries(this.d.names().flatMap(({ name }) => { const v = this.view(name); return v ? [[name, v]] : []; }));
   }
 
-  /** "I'm in": follow your own entry with the plan's stop and target as they are now */
-  async enter(name: string, price?: number, levels?: { long: boolean; stop: number; t1: number }): Promise<Position> {
-    const day = this.day();
-    const o = await this.d.plan(name, day);
-    // the levels of a Trade now card are followed as given; otherwise the plan's as they are now
-    const p = levels ? { long: levels.long, stop: levels.stop, t1: { price: levels.t1 } } : o.ok ? o.plan : null;
-    if (!p || !o.spot) throw new Error('There is no plan to follow for this name right now.');
-    const at = price && price > 0 ? price : o.spot;
-    if ((at - p.stop) * (p.long ? 1 : -1) <= 0) throw new Error('That price is already past the plan’s stop.');
-    const pos: Position = { long: p.long, price: at, stop: p.stop, t1: p.t1?.price ?? null, at: this.now(), day };
-    this.d.store.set('health.pos', { ...this.positions(), [name]: pos });
-    this.state.delete(name);
-    await this.one(name);
-    return pos;
-  }
-  async leave(name: string): Promise<void> {
-    const all = this.positions();
-    delete all[name];
-    this.d.store.set('health.pos', all);
-    this.state.delete(name);
-    this.views.delete(name);
-    // go straight back to following the plan, so the strip does not vanish until the next pass
-    await this.one(name).catch(() => undefined);
-  }
-
   private busy = false;
   async tick(): Promise<void> {
     // a slow pass must not run beside the next one
@@ -120,8 +95,7 @@ export class PlanHealthService {
     const day = this.day();
     const o = await this.d.plan(name, day);
     const spot = o.spot;
-    const held = this.positions()[name];
-    const mine = held && held.day === day ? held : null;
+    const mine = null as Position | null;
     const plan = o.ok ? o.plan : null;
     if (!spot || (!mine && !plan)) {
       // the plan has gone: its strip goes too (a failed read keeps the last one)

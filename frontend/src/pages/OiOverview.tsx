@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, type OiAnalysis } from '../api';
+import { OiCompare } from '../components/OiCompare';
 import { OiObvBars } from '../components/OiObvBars';
 import { nf, signed, tone } from '../lib/format';
 import { useRefresh } from '../lib/refresh';
 import { q, useLive } from './DashboardPanels';
-import { flowOf, groupRead, leanOf, type Lean, type Read } from '../lib/oiGroup';
+import { flowOf, flowWords, groupRead, leanOf, type Lean, type Read } from '../lib/oiGroup';
 
 const INDICES = ['NIFTY 50', 'NIFTY BANK', 'SENSEX'];
 const MCX = ['CRUDEOILM', 'GOLDM', 'SILVERM'];
 type Weights = Record<string, number>;
-const WORD: Record<Lean, string> = { 1: 'Bullish', [-1]: 'Bearish', 0: 'Flat' } as Record<Lean, string>;
+const WORD: Record<Lean, string> = { 1: 'Bullish', [-1]: 'Bearish', 0: 'No clear side' } as Record<Lean, string>;
 const cls = (l: Lean): string => (l > 0 ? 'up' : l < 0 ? 'dn' : 'flat');
 
 /** every name's option chain, read four at a time and again every five minutes or after a refresh */
@@ -56,79 +57,30 @@ function Summary({ title, reads }: { title: string; reads: Read[] }) {
       <span className="ov-bar" role="img" aria-label={`Bullish ${share(1)}%, flat ${share(0)}%, bearish ${share(-1)}%`}>
         <i className="u" style={{ width: `${share(1)}%` }} /><i className="f" style={{ width: `${share(0)}%` }} /><i className="d" style={{ width: `${share(-1)}%` }} />
       </span>
-      <span className="ov-nums num"><em className="up">▲ {g.count[1]}</em><em>– {g.count[0]}</em><em className="dn">▼ {g.count[-1]}</em>{g.impact != null && <em className={tone(g.impact)}>net {signed(g.impact)}%</em>}</span>
+      <span className="ov-nums num"><em className="up">{g.count[1]} bullish</em><em>{g.count[0]} unclear</em><em className="dn">{g.count[-1]} bearish</em>{g.impact != null && <em className={tone(g.impact)}>net {signed(g.impact)}%</em>}</span>
     </a>
   );
 }
 
-/** one side against the other, drawn from the middle: left is bearish, right is bullish */
-function Pull({ x, text, title }: { x: number; text: string; title: string }) {
-  const w = Math.min(50, Math.abs(x) * 50);
-  return (
-    <span className="ov-pull" title={title}>
-      <span className="ov-track"><i className={x >= 0 ? 'u' : 'd'} style={x >= 0 ? { left: '50%', width: `${w}%` } : { right: '50%', width: `${w}%` }} /></span>
-      <small>{text}</small>
-    </span>
-  );
-}
-
-/** where the price sits between the put wall (support) and the call wall (resistance) */
-function Range({ o }: { o: OiAnalysis }) {
-  const s = o.walls.support[0]?.strike;
-  const r = o.walls.resistance[0]?.strike;
-  const at = s != null && r != null && r > s ? Math.max(0, Math.min(100, ((o.ltp - s) / (r - s)) * 100)) : null;
-  // only one wall: say which is missing and how far the other one is
-  if (s == null || r == null) {
-    const w = r ?? s;
-    return (
-      <span className="ov-range ov-one num">
-        {w == null || !o.ltp ? <small className="muted">no walls yet</small> : (
-          <>
-            <b className={r != null ? 'dn' : 'up'}>{r != null ? 'Resistance' : 'Support'} {w}</b>
-            <small className="muted">{Math.abs(((w - o.ltp) / o.ltp) * 100).toFixed(2)}% {w >= o.ltp ? 'above' : 'below'} price · no {r != null ? 'support' : 'resistance'} wall</small>
-          </>
-        )}
-      </span>
-    );
-  }
-  return (
-    <span className="ov-range num">
-      <b className="up" title="Support: the biggest put writing">{s ?? '—'}</b>
-      <span className="ov-line">{at != null && <i style={{ left: `${at}%` }} />}</span>
-      <b className="dn" title="Resistance: the biggest call writing">{r ?? '—'}</b>
-    </span>
-  );
-}
-
-function Row({ name, o, err, weight }: { name: string; o?: OiAnalysis; err?: string; weight: number | null }) {
-  const [open, setOpen] = useState(false);
+/** One name as a card: the call in a word, then the open interest by strike drawn as a picture. */
+function Tile({ name, o, err, weight }: { name: string; o?: OiAnalysis; err?: string; weight: number | null }) {
   const lean = leanOf(o?.oiScore ?? null);
   const f = o ? flowOf(o.rows) : null;
   return (
-    <div className={`ov-item${lean > 0 ? ' bull' : lean < 0 ? ' bear' : ''}`}>
-      <div className="ov-row">
-        <button type="button" className="ov-name" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <b>{open ? '▾' : '▸'} {name}</b>
-          {weight != null && <small className="muted num">{weight.toFixed(1)}%</small>}
-        </button>
-        <span className="ov-px num">{o ? nf(o.ltp) : '—'} {o?.changePct != null && <i className={tone(o.changePct)}>{signed(o.changePct)}%</i>}</span>
-        <span className="ov-lean">{o ? <><span className={`call ${cls(lean)}`}>{WORD[lean]}</span><small className="num muted">{signed(o.oiScore, 1)}</small></> : <small className="muted">{err ? 'not loaded' : 'loading…'}</small>}</span>
-        {o && f ? (
-          <>
-            <Pull x={f.oi} text={f.oiLean > 0 ? 'Puts adding' : f.oiLean < 0 ? 'Calls adding' : 'Even'} title="Open interest added today: puts (support) against calls (resistance)" />
-            <Pull x={f.obv} text={f.obvLean > 0 ? 'Buying' : f.obvLean < 0 ? 'Selling' : 'Even'} title="Volume flow (OBV): calls bought and puts sold pull right, the opposite pulls left" />
-            <Range o={o} />
-          </>
-        ) : null}
-      </div>
-      {open && o && (
-        <div className="ov-bars">
-          <OiObvBars rows={o.rows} walls={o.walls} half={70} />
-          <p className="small-note"><a className="link-btn" href={`#/chart/${encodeURIComponent(name)}`}>Open the chart →</a> PCR {o.pcr}{weight != null && o.changePct != null ? ` · index impact ${signed((weight * o.changePct) / 100)}` : ''}</p>
-        </div>
-      )}
-      {open && !o && err && <p className="small-note warn-note">{err}</p>}
-    </div>
+    <article className={`ov-tile is-${cls(lean)}`}>
+      <header>
+        <a href={`#/chart/${encodeURIComponent(name)}`} title="Open the chart">{name}</a>
+        {weight != null && <small className="muted num">{weight.toFixed(1)}%</small>}
+        {o && <span className={`call ${cls(lean)}`} title={`Option-flow score ${signed(o.oiScore, 1)}`}>{WORD[lean]}</span>}
+      </header>
+      {o && f ? (
+        <>
+          <p className="ov-tile-px num">{nf(o.ltp)} {o.changePct != null && <i className={tone(o.changePct)}>{signed(o.changePct)}%</i>}</p>
+          <OiObvBars rows={o.rows} walls={o.walls} half={138} name={name} spot={o.ltp} />
+          <p className="ov-why">{flowWords(f.oiLean, f.obvLean)}</p>
+        </>
+      ) : <p className="muted small-note">{err ?? 'Loading…'}</p>}
+    </article>
   );
 }
 
@@ -147,17 +99,34 @@ export function OiOverview() {
   }, [wts]);
   const names = useMemo(() => [...new Set(groups.flatMap((g) => g.items.map(([n]) => n)))], [groups]);
   const { data, failed } = useChains(names);
+  const [view, setView] = useState<'compare' | 'charts'>('compare');
+  const [show, setShow] = useState<'both' | 'oi' | 'obv'>('both');
+  const rowOf = (n: string) => { const o = data[n]; const l = leanOf(o?.oiScore ?? null); return { name: n, o, err: failed[n], verdict: WORD[l], lean: cls(l) }; };
   return (
     <>
       <div className="ov-sums">
         {groups.map((g) => <Summary key={g.title} title={g.title} reads={g.items.map(([n, w]) => readOf(n, data[n], w))} />)}
       </div>
-      <p className="small-note muted">Lean is each name's option-flow score (+2 or more bullish, −2 or less bearish). Stock groups count by index weight. It is a count of today's flow, not a forecast.</p>
+      <div className="ov-modes">
+        <div className="seg" role="group" aria-label="Layout">
+          <button className={view === 'compare' ? 'on' : ''} onClick={() => setView('compare')}>Compare</button>
+          <button className={view === 'charts' ? 'on' : ''} onClick={() => setView('charts')}>Large charts</button>
+        </div>
+        {view === 'compare' && (
+          <div className="seg" role="group" aria-label="Show">
+            <button className={show === 'both' ? 'on' : ''} onClick={() => setShow('both')}>Both</button>
+            <button className={show === 'oi' ? 'on' : ''} onClick={() => setShow('oi')}>OI change</button>
+            <button className={show === 'obv' ? 'on' : ''} onClick={() => setShow('obv')}>OBV</button>
+          </div>
+        )}
+      </div>
+      <p className="small-note muted">Bars above the line went up, bars below went down. Red is calls, green is puts. A red box marks the likely ceiling strike, a green box the floor. This reads today's option activity; it does not forecast the price.</p>
       {groups.map((g) => g.items.length > 0 && (
-        <section key={g.title} id={`ov-${g.title}`} className="card ov-group" aria-label={g.title}>
+        <section key={g.title} id={`ov-${g.title}`} className="ov-group2" aria-label={g.title}>
           <h3>{g.title}</h3>
-          <div className="ov-row ov-head" aria-hidden="true"><span>Name</span><span>Price</span><span>Lean</span><span>Open interest added</span><span>Money flow (OBV)</span><span>Support · price · resistance</span></div>
-          {g.items.map(([n, w]) => <Row key={n} name={n} o={data[n]} err={failed[n]} weight={w} />)}
+          {view === 'compare'
+            ? <OiCompare rows={g.items.map(([n]) => rowOf(n))} show={show} />
+            : <div className="ov-tiles">{g.items.map(([n, w]) => <Tile key={n} name={n} o={data[n]} err={failed[n]} weight={w} />)}</div>}
         </section>
       ))}
     </>

@@ -56,7 +56,7 @@ function SignalRow({ name, line }: { name: string; line?: Line }) {
   );
 }
 
-function Signals({ names, lines }: { names: string[]; lines: Record<string, Line> }) {
+export function Signals({ names, lines }: { names: string[]; lines: Record<string, Line> }) {
   return (
     <Card title="Signals and levels" sub="point at a row for the reasons and what would change it">
       <div className="rp-scroll">
@@ -69,7 +69,7 @@ function Signals({ names, lines }: { names: string[]; lines: Record<string, Line
   );
 }
 
-function ScoreCard({ o, panel }: { o: Ov | null; panel: Panel | null }) {
+export function ScoreCard({ o, panel }: { o: Ov | null; panel: Panel | null }) {
   const calls = INDICES.map((n) => ({ name: n, d: useLive<ConsensusResult>(`/consensus?${q(n)}`).data })).map((x) => ({ name: label(x.name), call: x.d?.outcome ?? '' }));
   if (!o) return <Card title="Market score"><Loading what="the market (the first read of the day can take a few minutes)" err={null} /></Card>;
   const { market: m, scoreboard: s } = o;
@@ -106,7 +106,7 @@ function ScoreCard({ o, panel }: { o: Ov | null; panel: Panel | null }) {
   );
 }
 
-function Breadth({ o }: { o: Ov | null }) {
+export function Breadth({ o }: { o: Ov | null }) {
   if (!o) return <Card title="Breadth"><Loading what="the breadth" err={null} /></Card>;
   const m = o.market;
   const bar = (up: number, dn: number) => {
@@ -136,7 +136,7 @@ function Breadth({ o }: { o: Ov | null }) {
   );
 }
 
-function Futures({ o }: { o: Ov | null }) {
+export function Futures({ o }: { o: Ov | null }) {
   return (
     <Card title="Futures" sub="what price and open interest say">
       {!o ? <Loading what="the futures" err={null} /> : (
@@ -154,7 +154,7 @@ function Futures({ o }: { o: Ov | null }) {
   );
 }
 
-function Stocks({ p }: { p: Panel | null }) {
+export function Stocks({ p }: { p: Panel | null }) {
   return (
     <Card title="Stocks worth a look" sub={p ? (p.indexDir > 0 ? 'with bullish index futures' : p.indexDir < 0 ? 'with bearish index futures' : 'index futures neutral') : undefined}>
       {!p ? <Loading what="the stocks" err={null} /> : !p.top.length ? <p className="muted state-note">No heavyweight lines up with the index futures right now.</p> : (

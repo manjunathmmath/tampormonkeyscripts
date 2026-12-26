@@ -234,6 +234,8 @@ export interface DecisionInputs {
   nowMin: number;
   /** the dashboard market signal and its score (null when not available) */
   signal: { signal?: string; reason?: string } | null;
+  /** a commodity: the stock-market signal does not apply to it */
+  noMarket?: boolean;
   score: number | null;
   fut: number;
   futBank: number;
@@ -323,7 +325,7 @@ export function levelDecisionCore(i: DecisionInputs): Decision | null {
     const atMiss: string[] = [];
     const futOk0 = buy ? fut50 > 0 : fut50 < 0;
     const futBankOk0 = buy ? futBank >= 0 : futBank <= 0;
-    const sigOk0 = buy ? sig === 'BUY' || sig === 'STRONG BUY' : sig === 'SELL' || sig === 'STRONG SELL';
+    const sigOk0 = i.noMarket ? true : buy ? sig === 'BUY' || sig === 'STRONG BUY' : sig === 'SELL' || sig === 'STRONG SELL';
     if (!tallyTotal) atMiss.push('the Level Confirmation checks are not loaded yet');
     else if (tallyPct < DEC_MIN_TALLY) atMiss.push(`only ${tallyConf}/${tallyTotal} checks agree`);
     if (!sigOk0) atMiss.push(`composite signal is ${sig || 'unavailable'} (${sc}), not ${WORD}`);
@@ -369,7 +371,7 @@ export function levelDecisionCore(i: DecisionInputs): Decision | null {
   why.push(`Not waiting for ${lvlName} because: ${reasons.join('; ')}.`);
 
   // 4. is the bias confirmed enough to enter anyway?
-  const sigOk = buy ? sig === 'BUY' || sig === 'STRONG BUY' : sig === 'SELL' || sig === 'STRONG SELL';
+  const sigOk = i.noMarket ? true : buy ? sig === 'BUY' || sig === 'STRONG BUY' : sig === 'SELL' || sig === 'STRONG SELL';
   const futOk = buy ? fut50 > 0 : fut50 < 0;
   const futBankOk = buy ? futBank >= 0 : futBank <= 0;
   const dz = i.deadZone;

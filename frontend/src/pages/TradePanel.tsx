@@ -1,6 +1,5 @@
-import { useState } from 'react';
-import { DivBars, PlanRuler } from '../components/Charts';
-import { asOfQuery, nf, nfi, signed, tone, tradingDayNow } from '../lib/format';
+import { DivBars } from '../components/Charts';
+import { asOfQuery, nf, signed, tone, tradingDayNow } from '../lib/format';
 import { Card, Loading, useLive } from './DashboardPanels';
 
 interface Exit { exit: boolean; reasons: string[] }
@@ -17,88 +16,6 @@ export interface Panel {
 }
 
 export const usePanel = () => useLive<Panel>(`/panel?day=${tradingDayNow()}${asOfQuery()}`, 300000);
-const dirTone = (d: string): string => (d === 'LONG' ? 'up' : d === 'SHORT' ? 'dn' : 'flat');
-const winTone = (w: string): string => (w === 'PRIME' ? 'ok' : w === 'OK' ? 'ok' : w === 'AVOID' ? 'warn' : '');
-
-function Position({ p }: { p: Panel }) {
-  const [dir, setDir] = useState<'NONE' | 'LONG' | 'SHORT'>(() => {
-    try {
-      const v = localStorage.getItem('GTB_TRADE_DIR');
-      return v === 'LONG' || v === 'SHORT' ? v : 'NONE';
-    } catch {
-      return 'NONE';
-    }
-  });
-  const pick = (d: 'NONE' | 'LONG' | 'SHORT'): void => {
-    setDir(d);
-    try {
-      localStorage.setItem('GTB_TRADE_DIR', d);
-    } catch {
-      /* not remembered */
-    }
-  };
-  const ex = dir === 'NONE' ? null : p.exit[dir];
-  return (
-    <div className="pos">
-      <div className="seg" role="group" aria-label="Your position">
-        {(['NONE', 'LONG', 'SHORT'] as const).map((d) => (
-          <button key={d} className={dir === d ? 'on' : ''} onClick={() => pick(d)}>{d === 'NONE' ? 'No position' : d}</button>
-        ))}
-      </div>
-      {dir === 'NONE' ? (
-        <p className="pos-banner hold">No position set. Pick LONG or SHORT to be told when to exit.</p>
-      ) : ex?.exit ? (
-        <p className={`pos-banner exit ${dir === 'LONG' ? 'l' : 's'}`} role="alert">EXIT {dir}: {ex.reasons.join(', ')}</p>
-      ) : (
-        <p className="pos-banner hold ok">HOLD {dir}: trend {signed(p.exit.trend, 0)} · N50 futures {p.exit.n50Fut} · BN futures {p.exit.bnFut}</p>
-      )}
-    </div>
-  );
-}
-
-/** Entry / Trade, Now Trade and your position in one card: is there a setup, where would it be entered, and when to leave a position you hold. */
-export function TradeNowCard() {
-  const { data: p, err, at, changedAt } = usePanel();
-  return (
-    <Card at={at} changedAt={changedAt} title="Trade now" sub={p ? `NIFTY 50 · ${p.at}` : undefined}>
-      {!p ? (
-        <Loading what="the trade panel" err={err} />
-      ) : (
-        <div className="tn-grid">
-          <section className="tn-box" aria-label="Entry confluence">
-            <div className="tn-head"><b>Entry confluence</b><span className={`pill ${winTone(p.entry.window)}`}>{p.entry.window}</span></div>
-            <div className={`call big ${dirTone(p.entry.direction)}`}>{p.entry.direction}</div>
-            <div className="conf-bar" title={`${p.entry.bullish} bullish, ${p.entry.bearish} bearish of 5 pillars`}>
-              <i className="up" style={{ width: `${(p.entry.bullish / 5) * 100}%` }} />
-              <i className="dn" style={{ width: `${(p.entry.bearish / 5) * 100}%` }} />
-            </div>
-            <div className="chk-chips">{p.entry.reasons.map((r) => <span key={r} className={r.includes('↑') ? 'up' : 'dn'}>{r}</span>)}</div>
-            {p.entry.window === 'AVOID' || p.entry.window === 'CLOSED' ? <p className="small-note warn-note">The {p.entry.window.toLowerCase()} window blocks entries whatever the pillars say.</p> : null}
-            {p.entry.pcrWarning && <p className="small-note warn-note">{p.entry.pcrWarning}</p>}
-          </section>
-          <section className="tn-box" aria-label="Now trade">
-            <div className="tn-head"><b>Now trade</b>{p.now.levels && <span className={`tag ${p.now.triggered ? 'up' : 'flat'}`}>{p.now.triggered ? 'TRIGGERED' : 'WAITING'}</span>}<span className="muted num">{p.now.dir === 'WAIT' ? '' : `${p.now.conf}/6`}</span></div>
-            <div className={`call big ${dirTone(p.now.dir)}`}>{p.now.dir}</div>
-            {p.now.levels ? (
-              <>
-                <PlanRuler stop={p.now.levels.stop} entry={p.now.levels.entry} t1={p.now.levels.t1} t2={p.now.levels.t2} spot={null} fmt={nfi} />
-                <p className="small-note">Buy <b>{p.now.option}</b>. Entry {p.now.dir === 'LONG' ? 'above ASO' : 'below BSO'}, stop at {p.now.dir === 'LONG' ? 'BSO' : 'ASO'}, targets {p.now.dir === 'LONG' ? 'AST then VIXU' : 'BST then VIXL'}.{p.now.avwap ? ` AVWAP ${nf(p.now.avwap.value)} ${p.now.avwap.above == null ? '' : p.now.avwap.above ? '(price above)' : '(price below)'}.` : ''}</p>
-              </>
-            ) : (
-              <p className="small-note">NIFTY 50 composite {signed(p.now.total, 1)}: no clear edge (needs ±3).</p>
-            )}
-            <div className="chk-chips">{p.now.subs.map((s) => <span key={s.label} className={s.value > 0 ? 'up' : s.value < 0 ? 'dn' : 'flat'}>{s.label} {s.value > 0 ? '▲' : s.value < 0 ? '▼' : '—'}</span>)}</div>
-          </section>
-          <section className="tn-box tn-pos" aria-label="Position">
-            <div className="tn-head"><b>Your position</b></div>
-            <Position p={p} />
-          </section>
-        </div>
-      )}
-    </Card>
-  );
-}
-
 /** The eight pillars the entry call is built from, as bars. */
 export function PillarsCard() {
   const { data: p, err, at, changedAt } = usePanel();

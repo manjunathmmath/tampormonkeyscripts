@@ -27,7 +27,7 @@ function TableRow({ name, line }: { name: string; line?: Line }) {
   );
 }
 
-function Table({ b }: { b: Board }) {
+export function Table({ b }: { b: Board }) {
   const names = b.mcxFirst ? [...ALL_MCX, ...INDICES] : [...INDICES, ...ALL_MCX];
   return (
     <div className="card nb-tablewrap">
@@ -54,7 +54,7 @@ export function CompactView() {
 interface Macro { verdict: { label: string; advice: string }; rows: { key: string; label: string; last: number; dec: number; unit: string; c5: number; reading: string }[] }
 interface Heads { items: { id: string; title: string; link: string; ts: number; tag: { level: string } }[] }
 
-function Cues({ b }: { b: Board }) {
+export function Cues({ b }: { b: Board }) {
   const { data: m, err } = useLive<Macro>(`/macro?day=${tradingDayNow()}`, 600000);
   const gift = b.lines['GIFT NIFTY'];
   const g = change(gift);
@@ -76,7 +76,7 @@ function Cues({ b }: { b: Board }) {
   );
 }
 
-function Yesterday({ b }: { b: Board }) {
+export function Yesterday({ b }: { b: Board }) {
   const v = (n: number | null | undefined): string => (n != null ? nfi(Math.round(n)) : '—');
   return (
     <Card title="Levels from the last session" sub="where today may react">
@@ -95,7 +95,7 @@ function Yesterday({ b }: { b: Board }) {
   );
 }
 
-function BigNews() {
+export function BigNews() {
   const { data, err } = useLive<Heads>('/news/headlines', 600000);
   const list = (data?.items ?? []).filter((h) => h.tag.level === 'HIGH' && Date.now() - h.ts < 18 * 3600000).slice(0, 6);
   return (

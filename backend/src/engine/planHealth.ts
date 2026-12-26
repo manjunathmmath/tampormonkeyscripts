@@ -86,5 +86,5 @@ export function planHealth(i: HealthIn): Health {
   }
   if (i.futures === -dir) return out('NOT CONFIRMING', 'warn', `Futures now read ${i.long ? 'short' : 'long'}.`, 'Do not add. Consider a smaller size.');
   if (i.minutesIn >= STALL_MIN && gain < STALL_SHARE * risk && !i.t1Hit) return out('NOT CONFIRMING', 'warn', `${i.minutesIn} minutes in and price has gone nowhere.`, 'Do not add. Consider a smaller size.');
-  return out('ON TRACK', 'up', `Price ${f(i.price)}, ${gain >= 0 ? 'in your favour' : 'a little against'} by ${f(Math.abs(gain))}.`, `Hold. The stop stays at ${f(i.stop)}.`);
+  return out('ON TRACK', 'up', `Price ${f(i.price)}, ${gain >= 0 ? 'in your favour' : 'a little against'} by ${f(Math.abs(gain))}.`, i.mine ? `Hold. The stop stays at ${f(i.stop)}.` : 'This follows the plan, not a trade of yours.');
 }

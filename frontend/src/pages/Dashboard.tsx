@@ -2,8 +2,16 @@ import { leanWord } from '../lib/leanWord';
 import { SideStrength } from '../components/SideStrength';
 import { useState, type ReactNode } from 'react';
 import { NextEvent } from './News';
-import { ProBoard } from './ProBoard';
-import { MorningView } from './DashViews';
+import { ScoreCard, Signals, Breadth, Futures, Stocks } from './ProBoard';
+import { Cues, Yesterday, BigNews, Table } from './DashViews';
+import { ALL_MCX, COMMODITIES, INDICES, Instrument, MarketLine, Movers, WatchOut, useBoard } from './NowBoard';
+import { useOverview } from './Overview';
+import { usePanel } from './TradePanel';
+import { IndexSync } from '../components/IndexSync';
+import { OiObv } from './OiObv';
+import { DecisionDesk } from '../components/DecisionDesk';
+import { ReviewStrip, type Step } from '../components/ReviewStrip';
+import { Boards } from './Boards';
 import { Info } from '../components/Info';
 import { DivBars, OiButterfly } from '../components/Charts';
 import { api, type ConsensusResult, type LevelProbResult, type OiAnalysis, type ScoreResult } from '../api';
@@ -16,9 +24,9 @@ import { ScoreHero, FuturesStrip, FuturesAccuracy, BreadthCard } from './Overvie
 import { PriceActionGrid } from './PriceAction';
 import { IndexSummary } from './IndexSummary';
 import { TrendProbCard, WtcCards } from './BoardCards';
-import { TradeNowCard, PillarsCard, TopTradesCard, ScoreDetailCard } from './TradePanel';
+import { PillarsCard, TopTradesCard, ScoreDetailCard } from './TradePanel';
 import { BreakoutStrip, FuturesCard, LevelDecisionCard } from './DecisionCards';
-import { FinalVerdictCard, LiveContextCard, PredictCard, OutlookCard, OutlookGroup, SignalsCard, SupportResistanceCard, MacroCard, WeightedCard, SqueezeCard, CurveCard, OrderFlowCard } from './DashboardPanels';
+import { FinalVerdictCard, LiveContextCard, PredictCard, OutlookCard, OutlookGroup, SignalsCard, SupportResistanceCard, MacroCard, WeightedCard, FearGreedCard, SqueezeCard, CurveCard, OrderFlowCard } from './DashboardPanels';
 
 const NAMES = ['NIFTY 50', 'NIFTY BANK'] as const;
 type Name = (typeof NAMES)[number];
@@ -272,119 +280,124 @@ export function IndexPanels({ name, commodity = false, lead }: { name: string; c
   );
 }
 
-const JUMPS: [string, string][] = [['dash-score', 'Score'], ['dash-trade', 'Trade now'], ['dash-breadth', 'Breadth'], ['dash-indices', 'Indices'], ['dash-lean', 'Lean'], ['dash-pillars', 'Pillars'], ['dash-rel', 'Reliability'], ['dash-pos', 'Positional']];
-const OPEN_KEY = 'groot.dash.open';
-const readOpen = (): Record<string, boolean> => {
-  try {
-    return JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}') as Record<string, boolean>;
-  } catch {
-    return {};
-  }
-};
-
-/** A collapsible group of cards; the open state is remembered. */
-function Fold({ id, title, children, dflt = true }: { id: string; title: string; children: React.ReactNode; dflt?: boolean }) {
-  const [open, setOpen] = useState<boolean>(() => readOpen()[id] ?? dflt);
+/** A closed group that builds its cards only when opened, so the page stays quick; the open state is remembered. */
+function Fold({ id, title, children }: { id: string; title: string; children: () => React.ReactNode }) {
+  const [open, setOpen] = useState<boolean>(() => {
+    try {
+      return !!JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}')[id];
+    } catch {
+      return false;
+    }
+  });
   return (
-    <details id={id} className="pgroup fold" open={open} onToggle={(e) => {
+    <details id={id} className="pgroup fold dx-fold" open={open} onToggle={(e) => {
       const o = (e.currentTarget as HTMLDetailsElement).open;
       setOpen(o);
       try {
-        localStorage.setItem(OPEN_KEY, JSON.stringify({ ...readOpen(), [id]: o }));
+        localStorage.setItem(OPEN_KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}'), [id]: o }));
       } catch {
         /* not remembered */
       }
     }}>
-      <summary className="pgroup-title">{title}</summary>
-      {children}
+      <summary>{title}</summary>
+      {open && children()}
     </details>
   );
 }
+const OPEN_KEY = 'groot.dash.open2';
+const DETAIL = ['NIFTY 50', 'NIFTY BANK', 'SENSEX', 'GOLDM', 'SILVERM', 'CRUDEOILM'];
 
-const TAB_KEY = 'groot.dash.tab';
-const TABS = [['now', 'Now'], ['morning', 'Morning'], ['details', 'Details']] as const;
-type Tab = (typeof TABS)[number][0];
-const readTab = (): Tab => {
-  try {
-    const t = localStorage.getItem(TAB_KEY);
-    return TABS.some(([k]) => k === t) ? (t as Tab) : 'now';
-  } catch {
-    return 'now';
-  }
-};
-
-/** Several views of the same market; the one last used opens again. "Details" holds every card. */
-export function Dashboard() {
-  const [tab, setTab] = useState(readTab);
-  const pick = (t: Tab): void => {
-    setTab(t);
-    try {
-      localStorage.setItem(TAB_KEY, t);
-    } catch {
-      /* not remembered */
-    }
-  };
+function IndexDetail() {
+  const [name, setName] = useState('NIFTY 50');
   return (
-    <div className="dash">
-      <header className="page-head">
-        <div>
-          <h1>Dashboard</h1>
-          <p className="sub">Prices, calls and levels, and what is behind the move.</p>
-        </div>
-        <div className="seg" role="tablist" aria-label="Dashboard view">
-          {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => pick(k)}>{l}</button>)}
-        </div>
-      </header>
-      {tab === 'now' && <ProBoard />}
-      {tab === 'morning' && <MorningView />}
-      {tab === 'details' && <DashboardDetails />}
-    </div>
+    <>
+      <div className="dx-chips" role="group" aria-label="Which name">
+        {DETAIL.map((n) => <button key={n} className={`chip ${name === n ? 'on' : ''}`} onClick={() => setName(n)}>{n}</button>)}
+      </div>
+      <IndexPanels key={name} name={name} commodity={!/NIFTY|SENSEX/.test(name)} />
+    </>
   );
 }
 
-/** The market-wide detail: the score and what it is made of, the indices, price action, breadth, futures and the broad drivers. */
-function DashboardDetails() {
-  const jump = (id: string): void => {
-    const el = document.getElementById(id);
-    if (el) {
-      if (el instanceof HTMLDetailsElement) el.open = true;
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
+function Cards() {
+  const b = useBoard(['GIFT NIFTY', ...INDICES, ...ALL_MCX]);
   return (
     <>
-      <NextEvent />
-      <nav className="dash-jump" aria-label="Jump to">
-        {JUMPS.map(([id, l]) => <button key={id} className="chip" onClick={() => jump(id)}>{l}</button>)}
-      </nav>
-      <div id="dash-score"><ScoreHero /></div>
-      <h3 className="pb-h">The trade</h3>
-      <div id="dash-trade" className="dash-stack">
-        <TradeNowCard />
-        <div className="pb-row plan dd">
-          <OutlookGroup names={['NIFTY 50', 'NIFTY BANK', 'SENSEX', 'GOLDM', 'SILVERM', 'CRUDEOILM', 'NATGASMINI']} />
-          <PredictCard />
-        </div>
-      </div>
-      <h3 className="pb-h">Breadth and futures</h3>
-      <div id="dash-breadth" className="pb-row two dd"><BreadthCard /><BreakoutStrip /></div>
-      <FuturesStrip />
-      <h3 className="pb-h">The indices</h3>
-      <div id="dash-indices" className="dash-stack"><IndexSummary /><TrendProbCard /><PriceActionGrid /></div>
-      <Fold id="dash-lean" title="Lean and drivers">
-        <p className="small-note">Sentiment, including Fear &amp; Greed, is now on the <a href="#/sentiment">Sentiment</a> page.</p>
-        <MacroCard />
-      </Fold>
-      <Fold id="dash-pillars" title="Pillars, stocks and score history">
-        <div className="pb-row dd"><PillarsCard /><TopTradesCard /><ScoreDetailCard compact /></div>
-      </Fold>
-      <Fold id="dash-rel" title="Reliability and breadth">
-        <div className="pb-row two dd"><FuturesAccuracy /><WeightedCard /></div>
-        <WtcCards />
-      </Fold>
-      <Fold id="dash-pos" title="Positional screener" dflt={false}>
-        <PositionalCard />
-      </Fold>
+      <div className="nb-cards">{[...INDICES, ...ALL_MCX].map((n) => <Instrument key={n} name={n} line={b.lines[n]} />)}</div>
+      <Table b={b} />
     </>
+  );
+}
+
+/** One page: prices first, then the calls, what supports them, the morning reading, and the detail folded away. */
+export function Dashboard() {
+  const b = useBoard(['GIFT NIFTY', ...INDICES, ...COMMODITIES]);
+  const o = useOverview().data;
+  const p = usePanel().data;
+  const names = b.mcxFirst ? [...COMMODITIES, ...INDICES] : [...INDICES, ...COMMODITIES];
+  const score = o?.market.score;
+  const dir = o?.scoreboard.dir ?? 0;
+  const sign = (v: number, at = 0): Step['tone'] => (v > at ? 'up' : v < -at ? 'dn' : 'warn');
+  const steps: Step[] = [
+    { id: 's-decide', label: 'Decide', tone: 'none', tip: 'The call, plan and levels for each name' },
+    { id: 's-prices', label: 'Prices', tone: b.head.tone === 'up' ? 'up' : b.head.tone === 'dn' ? 'dn' : 'warn', tip: b.head.title },
+    { id: 's-score', label: 'Score', tone: score == null ? 'none' : sign(score, 4), tip: score == null ? 'Not read yet' : `Market score ${score}` },
+    { id: 's-support', label: 'Support', tone: b.up + b.down ? sign((b.up - b.down) / (b.up + b.down), 0.2) : 'none', tip: `${b.up} stocks up, ${b.down} down` },
+    { id: 's-futures', label: 'Futures', tone: o ? sign(dir) : 'none', tip: 'Scoreboard direction' },
+    { id: 's-trade', label: 'Trade plans', tone: 'none', tip: 'Probable trades and the 9:15 prediction' },
+    { id: 's-world', label: 'World and news', tone: 'none', tip: 'Global cues, headlines, macro' },
+    { id: 's-more', label: 'Detail', tone: 'none', tip: 'Everything else' },
+  ];
+  return (
+    <div className="dash dx">
+      <ReviewStrip steps={steps} />
+      <MarketLine b={b} />
+      <NextEvent />
+
+      <div id="s-prices"><PriceActionGrid /></div>
+
+      <h3 className="pb-h" id="s-decide">Decide</h3>
+      <DecisionDesk names={b.mcxFirst ? COMMODITIES : INDICES} />
+      <div id="s-score" className="dgrid">
+        <div className="dgrid-score"><ScoreCard o={o} panel={p} /></div>
+        <div className="dgrid-signals"><Signals names={names} lines={b.lines} /></div>
+        <div className="dgrid-watch"><WatchOut vix={b.vix} /></div>
+      </div>
+
+      <h3 className="pb-h" id="s-support">Is the move supported?</h3>
+      <div className="pb-row">
+        <Breadth o={o} />
+        <Futures o={o} />
+        <Movers heat={b.heat.data} lines={b.lines} err={b.heat.err} />
+      </div>
+      <IndexSync />
+      <div className="pb-row two" id="s-futures"><BreadthCard /><BreakoutStrip /></div>
+      <FuturesStrip />
+
+      <h3 className="pb-h" id="s-trade">Trade plans</h3>
+      <div className="pb-row plan">
+        <OutlookGroup names={b.mcxFirst ? [...ALL_MCX, ...INDICES] : [...INDICES, ...ALL_MCX]} />
+        <PredictCard />
+      </div>
+
+      <h3 className="pb-h" id="s-world">World and news</h3>
+      <div className="pb-row">
+        <Cues b={b} />
+        <Yesterday b={b} />
+        <BigNews />
+      </div>
+      <div className="pb-row two"><MacroCard /><FearGreedCard /></div>
+
+      <h3 className="pb-h" id="s-more">Detail</h3>
+      <Fold id="name" title="One name in full: verdict, levels, option chain, consensus">{() => <IndexDetail />}</Fold>
+      <Fold id="indices" title="Indices and trend probability">{() => <div className="dash-stack"><IndexSummary /><TrendProbCard /></div>}</Fold>
+      <Fold id="score" title="Score, pillars and stocks">{() => <div className="dash-stack"><ScoreHero /><div className="pb-row dd"><PillarsCard /><TopTradesCard /><ScoreDetailCard compact /></div><Stocks p={p} /></div>}</Fold>
+      <Fold id="rel" title="Futures accuracy and weighted confirmation">{() => <><div className="pb-row two dd"><FuturesAccuracy /><WeightedCard /></div><WtcCards /></>}</Fold>
+      <Fold id="oi" title="OI / OBV: indices and weighted stocks">{() => <OiObv />}</Fold>
+      <Fold id="pos" title="Positional screener">{() => <PositionalCard />}</Fold>
+      <Fold id="boards" title="All names side by side: consensus, level probability, squeezes">{() => <Boards />}</Fold>
+      <Fold id="cards" title="Card for every name, and the compact table">{() => <Cards />}</Fold>
+      <p className="small-note">Each index call is the one Chart View shows; the market score is a separate, wider reading. Rules of thumb, not tested and not a forecast. Nothing here places an order.</p>
+    </div>
   );
 }

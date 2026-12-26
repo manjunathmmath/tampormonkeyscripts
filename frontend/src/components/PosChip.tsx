@@ -15,7 +15,7 @@ export interface Row {
 }
 interface Pos { rows?: Row[]; day?: string; asOf?: string | null }
 
-const tone = (r: Row): string => (/caution|NOT WORKING/i.test(r.verdict) || r.since?.label === 'NOT WORKING' ? 'warn' : /BUY|LONG/.test(r.verdict) ? 'up' : /SELL|SHORT/.test(r.verdict) ? 'dn' : 'flat');
+export const posTone = (r: Row): string => (/caution|NOT WORKING/i.test(r.verdict) || r.since?.label === 'NOT WORKING' ? 'warn' : /BUY|LONG/.test(r.verdict) ? 'up' : /SELL|SHORT/.test(r.verdict) ? 'dn' : 'flat');
 const pct = (n: number | null | undefined, d = 1): string => (n == null ? '—' : `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d)}%`);
 
 /** Everything the swing screener read about one name: the hover card of the chart header and the opened row of the screener. */
@@ -36,7 +36,7 @@ export function PosDetails({ r, day, asOf }: { r: Row; day?: string; asOf?: stri
         {r.est?.runs && !r.est.runs.tooFew && r.est.runs.median != null && <><dt>Past runs of this view</dt><dd>typical {r.est.runs.median} sessions ({r.est.runs.min}–{r.est.runs.max}, {r.est.runs.n} runs){r.est.runs.remainMedian != null ? ` · about ${r.est.runs.remainMedian} more at the median` : ''}</dd></>}
         {r.entry != null && <><dt>Plan</dt><dd>entry {nf(r.entry)} · stop {r.stop != null ? nf(r.stop) : '—'} · target {r.target != null ? nf(r.target) : '—'}{r.riskReward != null ? ` · reward : risk ${r.riskReward.toFixed(1)} : 1` : ''}{r.levelsSource ? ` · ${r.levelsSource}` : ''}</dd></>}
         {r.extensionNote && <><dt>Extension</dt><dd>{r.extensionNote}</dd></>}
-        {r.exitCriteria && <><dt>Exit when</dt><dd>{r.exitCriteria}</dd></>}
+        {r.exitCriteria && <><dt>Exit when</dt><dd>{r.exitCriteria.replace(/&times;/g, '×').replace(/&minus;/g, '−')}</dd></>}
       </dl>
       <small>{r.tradeable ? 'Passes the screener\'s tradeable test. ' : 'Not tradeable by the screener\'s rule. '}Conviction counts how many of the scanner's own checks line up; it is not a tested probability. Scan day {day ?? '—'}{asOf ? ` at ${asOf}` : ''}.</small>
     </>
@@ -60,7 +60,7 @@ export function PosChip({ name }: { name: string }) {
       </span>
     );
   }
-  const t = tone(r);
+  const t = posTone(r);
   return (
     <span className={`pos-chip ${t}${open ? ' open' : ''}`} ref={box} onMouseEnter={place} onClick={() => setOpen((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen((v) => !v); } }} tabIndex={0} role="button" aria-expanded={open} aria-label={`Swing view of ${name}: ${r.verdict}`}>
       <b>Swing</b> {r.verdict}{r.convictionPct != null ? ` · ${r.convictionPct}%` : ''}{r.since ? ` · ${(r.since.label ?? '').toLowerCase()}` : ''}

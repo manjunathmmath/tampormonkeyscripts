@@ -85,6 +85,7 @@ function Login({ onDone, error }: { onDone: () => void; error: string | null }) 
 const KNOWN = ['swing', 'desk', 'recorder', 'scorecard', 'dashboard', 'focus', 'strikes', 'boards', 'instrument', 'commodities', 'scanner', 'positional', 'watchlist', 'oiobv', 'data', 'chart', 'options', 'settings', 'system', 'help', 'shorts', 'learn', 'news', 'engine', 'expiries', 'mcxcalc', 'heatmap', 'positions', 'journal', 'radar', 'buildup', 'planboard', 'timeline', 'sentiment'];
 const NAV = [
   // what you trade from, in the order you reach for it
+  { page: 'dashboard', label: 'Dashboard', short: 'Home', icon: 'dashboard', main: true, group: 'Trade' },
   { page: 'chart', label: 'Chart View', short: 'Charts', icon: 'chart', main: true, group: 'Trade' },
   { page: 'desk', label: 'Terminal', short: 'Terminal', icon: 'panel', main: true, group: 'Trade' },
   { page: 'planboard', label: 'Plan board', short: 'Plans', icon: 'map', main: true, group: 'Trade' },
@@ -94,7 +95,6 @@ const NAV = [
   { page: 'journal', label: 'Journal', short: 'Journal', icon: 'journal', main: false, group: 'My book' },
   { page: 'watchlist', label: 'Watchlist', short: 'Watch', icon: 'star', main: false, group: 'My book' },
   // looking around
-  { page: 'dashboard', label: 'Dashboard', icon: 'dashboard', main: false, group: 'Market' },
   { page: 'news', label: 'News & events', short: 'News', icon: 'bell', main: false, group: 'Market' },
   { page: 'sentiment', label: 'Sentiment', short: 'Mood', icon: 'gauge', main: false, group: 'Market' },
   { page: 'heatmap', label: 'Heatmap', icon: 'grid', main: false, group: 'Market' },
@@ -236,8 +236,8 @@ export function App() {
           <span className="brand-name">Groot</span>
         </a>
         <h1 className="top-title">{NAV.find((n) => n.page === page)?.label ?? (page === 'instrument' ? (arg ? decodeURIComponent(arg) : 'Index detail') : 'Groot')}</h1>
-        <TopTickers />
-        <TopSignal />
+        {ready && <TopTickers />}
+        {ready && <TopSignal />}
         <div className="top-right">
           <ClockChip />
           <RefreshControls />
